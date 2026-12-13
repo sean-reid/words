@@ -24,6 +24,9 @@ fn main() -> anyhow::Result<()> {
         other => bail!("unknown source {other}"),
     };
     eprintln!("parse: {} entries in {:.1?}", entries.len(), t.elapsed());
+    if entries.is_empty() {
+        bail!("no entries found in {input}; is it the Gutenberg text of ebook 29765?");
+    }
     let t = Instant::now();
     let (g, report) = graph::Graph::build(&entries);
     eprintln!(

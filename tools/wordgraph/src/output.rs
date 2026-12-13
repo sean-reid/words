@@ -72,7 +72,7 @@ pub fn run(g: &Graph, report: &BuildReport, outdir: &str) -> anyhow::Result<()> 
 
     let stop = crate::stopwords::flags(&g.words);
     let content: Vec<bool> = stop.iter().map(|&s| !s).collect();
-    let (cg, cback) = g.induced(&content);
+    let (cg, _) = g.induced(&content);
     let c_outdeg: Vec<u32> = (0..cg.n()).map(|u| cg.out(u).len() as u32).collect();
     let c_two = cycles::two_cycles(&cg);
     let c_cl = timed("content cliques", || {
@@ -88,7 +88,6 @@ pub fn run(g: &Graph, report: &BuildReport, outdir: &str) -> anyhow::Result<()> 
         |&(a, b): &(u32, u32)| std::cmp::Reverse(c_outdeg[a as usize].min(c_outdeg[b as usize]));
     let mut c_two_ranked = c_two.clone();
     c_two_ranked.sort_by_key(pair_score);
-    let _ = &cback;
     let longest = (0..n)
         .max_by_key(|&v| (girth[v], std::cmp::Reverse(v)))
         .unwrap();
@@ -181,7 +180,7 @@ pub fn run(g: &Graph, report: &BuildReport, outdir: &str) -> anyhow::Result<()> 
     let mut lay = Vec::new();
     for p in &pos {
         for k in 0..2 {
-            let q = ((p[k] - lo[k]) / (hi[k] - lo[k]) * 65535.0) as u16;
+            let q = ((p[k] - lo[k]) / (hi[k] - lo[k]).max(1e-9) * 65535.0) as u16;
             lay.extend_from_slice(&q.to_le_bytes());
         }
     }
