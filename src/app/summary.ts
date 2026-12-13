@@ -1,0 +1,136 @@
+import type { Meta } from "./data";
+import { esc, num, plural } from "./html";
+
+export const BAND_NAMES = [
+  "Core",
+  "Kernel",
+  "Used",
+  "Never used",
+  "Unreachable",
+];
+
+export function legend(meta: Meta): string {
+  return BAND_NAMES.map(
+    (name, i) =>
+      `<span style="--sw: var(--grey-${i})">${name} ${num(meta.bands[i] ?? 0)}</span>`,
+  ).join("");
+}
+
+const section = (title: string, body: string): string =>
+  `<section><h2>${title}</h2>${body}</section>`;
+
+const list = (words: string[]): string => esc(words.join(", "));
+
+export function ranks(meta: Meta, functionWords: boolean): string {
+  const top = functionWords ? meta.top_used : meta.content.top_used;
+  return top
+    .slice(0, 12)
+    .map(([w, k]) => `<li><span>${esc(w)}</span>${num(k)}</li>`)
+    .join("");
+}
+
+export function rings(meta: Meta, functionWords: boolean): string {
+  const cliques = functionWords
+    ? meta.largest_cliques
+    : meta.content.largest_cliques;
+  return cliques
+    .slice(0, 6)
+    .map((c) => `<li>${list(c)}</li>`)
+    .join("");
+}
+
+function cycles(meta: Meta): string {
+  const chain = meta.longest_shortest_cycle;
+  const loop =
+    chain.length > 0
+      ? ` The longest of the shortest loops takes ${chain.length} steps:</p><p class="chain">${[...chain, chain[0]!].map(esc).join(" <i>→</i> ")}`
+      : "";
+  return section(
+    "Cycles",
+    `<div class="big">${plural(meta.two_cycles, "mutual definition")}</div><p>${plural(meta.three_cycles, "three-word loop")}.${loop}</p>`,
+  );
+}
+
+function islands(meta: Meta): string {
+  const n = meta.weak_components - 1;
+  const examples = meta.islands
+    .slice(0, 2)
+    .map((g) => `<em>${esc(g.join(" and "))}</em>`)
+    .join(", ");
+  const note = examples
+    ? `Small groups cut off from the rest: ${examples}.`
+    : "";
+  return section(
+    "Islands",
+    `<div class="big">${plural(n, "island")}</div>${note && `<p>${note}</p>`}`,
+  );
+}
+
+export function summary(meta: Meta, functionWords: boolean): string {
+  return [
+    section(
+      "Size",
+      `<div class="big">${num(meta.nodes)} words, ${num(meta.edges)} links</div><p>${num(meta.never_used)} words are never used to define anything. ${num(meta.self_loops)} use themselves.</p>`,
+    ),
+    section(
+      "The kernel",
+      `<div class="big">${plural(meta.kernel, "word")}</div><p>Remove every word that defines nothing, then repeat until nothing more falls away. What is left is the kernel; ${num(meta.core)} of its words can each reach every other by following definitions.</p>`,
+    ),
+    section(
+      "Grounding set",
+      `<div class="big">${plural(meta.grounding_set, "word")}</div><p>Learn these and every other word in the dictionary can be reached by definition alone. Found greedily, so the true minimum may be smaller.</p>`,
+    ),
+    cycles(meta),
+    section(
+      "Synonym rings",
+      `<p>Groups where every word is used to define every other.</p><ul class="rings" id="rings">${rings(meta, functionWords)}</ul>`,
+    ),
+    section(
+      "Most used",
+      `<label class="toggle"><input type="checkbox" id="function-words"${functionWords ? " checked" : ""}> Include function words</label><ol class="ranks" id="ranks">${ranks(meta, functionWords)}</ol>`,
+    ),
+    islands(meta),
+  ].join("");
+}
+
+const REFERENCE = "https://arxiv.org/abs/1411.0129";
+const CODE = "https://github.com/sean-reid/words";
+const SOURCE_NAMES: Record<string, string> = {
+  "webster-1913": "Project Gutenberg",
+  wordnet: "Princeton WordNet",
+  "wiktionary-en": "English Wiktionary",
+};
+const LICENCE_LINKS: Record<string, string> = {
+  "CC BY-SA 4.0": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "WordNet 3.1 licence":
+    "https://wordnet.princeton.edu/license-and-commercial-use",
+};
+
+function licenceLine(meta: Meta): string {
+  const link = LICENCE_LINKS[meta.licence];
+  const name = link
+    ? `<a href="${link}">${esc(meta.licence)}</a>`
+    : esc(meta.licence);
+  if (meta.licence === "CC BY-SA 4.0") {
+    return `Derived from ${esc(meta.name)} by its contributors, under ${name}.`;
+  }
+  return `Licence: ${name}.`;
+}
+
+function webUrl(raw: string): URL | null {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "http:" || url.protocol === "https:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+export function footer(meta: Meta): string {
+  const url = webUrl(meta.url);
+  const name = SOURCE_NAMES[meta.id] ?? url?.hostname ?? meta.id;
+  const source = url
+    ? `<a href="${esc(url.href)}">Source: ${esc(name)}</a>`
+    : `<span>Source: ${esc(name)}</span>`;
+  return `<footer><p>${licenceLine(meta)}</p>${source}<a href="${REFERENCE}">The latent structure of dictionaries</a><a href="${CODE}">Code</a></footer>`;
+}

@@ -320,4 +320,46 @@ test.describe("map", () => {
     });
     await expect.poll(() => lineShare(page, segs)).toBeGreaterThan(0.5);
   });
+
+  test("labels redraw when a late font finishes loading", async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 1024 });
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    await page.route("**/late-serif.woff2", async (route) => {
+      await held;
+      await route.fulfill({
+        body: readFileSync("public/fonts/words-serif.woff2"),
+        contentType: "font/woff2",
+      });
+    });
+    const labels = () =>
+      page.evaluate(() =>
+        document
+          .querySelectorAll<HTMLCanvasElement>("#stage canvas")[1]!
+          .toDataURL(),
+      );
+    let fallback: string;
+    try {
+      await open(page);
+      await page.evaluate(() => {
+        const face = document.createElement("style");
+        face.textContent =
+          '@font-face { font-family: "Late Serif"; src: url("/late-serif.woff2"); }';
+        document.head.append(face);
+        const stage = document.getElementById("stage")!;
+        stage.style.setProperty("--serif", '"Late Serif", monospace');
+        window.demo.remount();
+      });
+      await expect
+        .poll(() => page.evaluate(() => document.fonts.status))
+        .toBe("loading");
+      fallback = await labels();
+    } finally {
+      release();
+    }
+    await expect
+      .poll(() => page.evaluate(() => document.fonts.status))
+      .toBe("loaded");
+    await expect.poll(async () => (await labels()) === fallback).toBe(false);
+  });
 });

@@ -1,5 +1,6 @@
 mod format;
 mod summary;
+mod thumb;
 
 use crate::graph::{BuildReport, Graph};
 use crate::source::Info;
@@ -69,6 +70,14 @@ pub fn run(g: &Graph, report: &BuildReport, info: &Info, outdir: &str) -> anyhow
         &format::metrics(&a.metrics),
         &mut files,
     )?;
+
+    let svg = thumb::svg(
+        &format::quantize(&pos),
+        &a.metrics.band,
+        &rank_order(&a.pagerank),
+        summary::BANDS,
+    );
+    write(outdir, "thumb.svg", svg.as_bytes(), &mut files)?;
 
     let mut meta = serde_json::Map::new();
     meta.insert("format".into(), json!(1));

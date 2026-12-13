@@ -52,7 +52,7 @@ const data: MapData = {
   word: (id) => words.word(id),
 };
 
-const container = document.getElementById("map")!;
+const container = document.getElementById("stage")!;
 const picks: (number | null)[] = [];
 const params2 = { hideFunctionWords: params.has("hide") };
 const mount = (patch: Partial<MapData> = {}) => {
@@ -143,4 +143,14 @@ window.demo = {
   bench,
   timeSelect,
 };
+const css = getComputedStyle(document.documentElement);
+const serif = css.getPropertyValue("--serif");
+await Promise.all(
+  [
+    `16px ${serif}`,
+    `italic 600 16px ${serif}`,
+    `500 16px ${css.getPropertyValue("--mono")}`,
+  ].map((f) => document.fonts.load(f)),
+);
+await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 document.documentElement.dataset.ready = "1";

@@ -55,7 +55,7 @@ const FALLBACK = {
   soft: "#625c51",
   rule: "#c9c1b1",
   accent: "#b3301b",
-  serif: '"Source Serif 4", Georgia, serif',
+  serif: '"Words Serif", Georgia, serif',
   mono: '"JetBrains Mono", ui-monospace, monospace',
 };
 
@@ -395,6 +395,7 @@ export function createMap(
     mo?.disconnect();
     scheme.removeEventListener("change", resize);
     dprQuery?.removeEventListener("change", onDpr);
+    document.fonts?.removeEventListener("loadingdone", schedule);
     canvas.remove();
     overlay.remove();
   };
@@ -410,6 +411,7 @@ export function createMap(
     });
     scheme.addEventListener("change", resize);
     watchDpr();
+    document.fonts?.addEventListener("loadingdone", schedule);
     void document.fonts?.ready.then(schedule);
     resize();
   } catch (e) {

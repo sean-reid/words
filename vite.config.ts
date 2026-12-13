@@ -2,6 +2,7 @@
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { defineConfig, type Plugin } from "vite";
+import { devData } from "./scripts/dev-data.ts";
 
 // Dev only: serves the tool's output from $MAP_DATA at /__data/<name>/<file> for map.html.
 function mapData(): Plugin {
@@ -40,8 +41,11 @@ function mapData(): Plugin {
 }
 
 export default defineConfig({
+  plugins: [
+    devData(process.env.WORDS_DATA ?? "node_modules/.cache/words-data"),
+    mapData(),
+  ],
   build: { target: "es2023", assetsInlineLimit: 0 },
-  plugins: [mapData()],
   test: {
     include: ["tests/unit/**/*.test.ts"],
     globalSetup: ["tests/unit/global-setup.ts"],

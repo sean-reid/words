@@ -38,16 +38,17 @@ export default defineConfig({
       name: "desktop",
       use: {
         ...devices["Desktop Chrome"],
-        viewport: { width: 1280, height: 800 },
+        viewport: { width: 1440, height: 900 },
       },
     },
   ],
   webServer: [
     {
-      command: `npm run build && npx wrangler dev --port ${port} --ip 127.0.0.1`,
+      command: `node scripts/e2e-server.mjs`,
+      env: { PORT: String(port) },
       url: `http://127.0.0.1:${port}/`,
       reuseExistingServer: !process.env.CI,
-      timeout: 180_000,
+      timeout: 300_000,
     },
     {
       command: `npx vite --port ${devPort} --strictPort --host 127.0.0.1`,

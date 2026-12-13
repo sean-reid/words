@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "data:local": "node scripts/data-local.mjs",
     "build": "vite build",
     "preview": "wrangler dev",
     "lint": "eslint .",
