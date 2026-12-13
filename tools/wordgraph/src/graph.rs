@@ -1,4 +1,4 @@
-use crate::lemma::{Lemmatizer, tokens};
+use crate::lemma::Lemmatizer;
 use crate::source::Entry;
 use std::collections::{HashMap, HashSet};
 
@@ -125,7 +125,7 @@ impl Graph {
         let mut unresolved: HashMap<String, usize> = HashMap::new();
         let (mut total, mut resolved) = (0, 0);
         for (v, text) in texts.iter().enumerate() {
-            for tok in tokens(text) {
+            for tok in lem.tokens(text) {
                 total += 1;
                 match lem.resolve(&tok) {
                     Some(u) if u as usize == v => {
@@ -319,6 +319,24 @@ mod tests {
         assert_eq!(g.out(id("polish")), [id("verse") as u32]);
         assert_eq!(r.capitalised_nodes, 1);
         assert_eq!(r.capitalised_used, 1);
+    }
+
+    #[test]
+    fn an_abbreviation_before_a_capital_keeps_the_capitalised_node_reachable() {
+        let entries = [
+            entry(&["polish"], "To rub."),
+            entry(&["Polish"], "Of Poland."),
+            entry(&["term"], "A word, e.g. Polish, or Obs. Polish."),
+            entry(&["I"], "x"),
+            entry(&["i"], "The pronoun."),
+            entry(&["say"], "I don't know."),
+        ];
+        let (g, _) = Graph::build(&entries, &[]);
+        let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+        assert_eq!(g.out(id("Polish")), [id("term") as u32]);
+        assert_eq!(g.out(id("polish")).len(), 0);
+        assert_eq!(g.out(id("I")).len(), 0);
+        assert_eq!(g.out(id("i")), [id("say") as u32]);
     }
 
     #[test]

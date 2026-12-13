@@ -87,7 +87,7 @@ impl<'a> Lemmatizer<'a> {
     /// Breaks ties between candidate base forms by how often each appears verbatim in `texts`.
     pub fn with_usage<'t>(mut self, texts: impl Iterator<Item = &'t str>) -> Self {
         for t in texts {
-            for tok in tokens(t) {
+            for tok in self.tokens(t) {
                 if let Some(id) = self.exact(&tok) {
                     self.usage[id as usize] += 1;
                 }
@@ -96,10 +96,15 @@ impl<'a> Lemmatizer<'a> {
         self
     }
 
+    pub fn tokens<'t>(&self, text: &'t str) -> Vec<Token<'t>> {
+        tokens(text, |w| self.index.contains_key(w))
+    }
+
     /// The headword spelled exactly like the token. A capitalised token mid-sentence prefers
     /// the capitalised headword; anywhere else it is read in lowercase.
     fn exact(&self, token: &Token) -> Option<u32> {
         if token.is_capitalised()
+            && token.word != "I"
             && !token.starts_sentence
             && let Some(&id) = self.index.get(token.word)
         {
@@ -169,13 +174,29 @@ impl Token<'_> {
 
 const CLITICS: &[&str] = &["s", "t", "d", "m", "ll", "re", "ve"];
 
+/// The base of an n't contraction from the stem before it; None drops the word.
+fn negated(stem: &str) -> Option<&str> {
+    match stem.to_lowercase().as_str() {
+        "don" => Some("do"),
+        "won" => Some("will"),
+        "can" => Some("can"),
+        "shan" => Some("shall"),
+        "ain" => None,
+        _ => stem.strip_suffix(['n', 'N']).filter(|b| !b.is_empty()),
+    }
+}
+
 /// Splits definition text into alphabetic tokens that keep their case; hyphens and apostrophes
 /// separate. Pieces that are not words are dropped: a run glued to digits (NH3, 19th), a run led
-/// by a hyphen that follows no letter (-yl), and an apostrophe clitic ('s, 't, 're).
-pub fn tokens(text: &str) -> Vec<Token<'_>> {
-    let mut out = Vec::new();
+/// by a hyphen that follows no letter (-yl), and an apostrophe clitic ('s, 'd, 're). An n't
+/// contraction becomes its base (don't gives do). A period after a single letter, or after a
+/// short run that `is_word` rejects (Obs., St.), does not end a sentence.
+pub fn tokens<'a>(text: &'a str, is_word: impl Fn(&str) -> bool) -> Vec<Token<'a>> {
+    let mut out: Vec<Token<'a>> = Vec::new();
     let mut starts_sentence = true;
     let mut gap_from = 0;
+    let mut prev_kept = false;
+    let mut prev_abbrev = false;
     let mut chars = text.char_indices().peekable();
     while let Some((s, c)) = chars.next() {
         if !c.is_alphanumeric() {
@@ -190,17 +211,29 @@ pub fn tokens(text: &str) -> Vec<Token<'_>> {
             chars.next();
         }
         let gap = &text[gap_from..s];
-        if gap.contains(['.', '!', '?', ';', ':', '\n']) {
+        let abbrev_dot = prev_abbrev && gap.starts_with('.') && gap.matches('.').count() == 1;
+        if gap.contains(['!', '?', ';', ':', '\n']) || gap.contains('.') && !abbrev_dot {
             starts_sentence = true;
         }
         let word = &text[s..e];
+        let apostrophe = (gap == "'" || gap == "\u{2019}") && gap_from > 0;
+        let lower = word.to_lowercase();
+        let negation = apostrophe && lower == "t" && prev_kept;
         let drop = !word.chars().all(char::is_alphabetic)
             || hyphen_led(text, s)
-            || (gap == "'" || gap == "\u{2019}")
-                && gap_from > 0
-                && CLITICS.contains(&word.to_lowercase().as_str());
+            || apostrophe && CLITICS.contains(&lower.as_str());
         gap_from = e;
-        if !drop {
+        prev_kept = !drop;
+        let letters = word.chars().count();
+        prev_abbrev = !drop && (letters == 1 || letters <= 4 && !is_word(&lower));
+        if negation && let Some(prev) = out.last_mut() {
+            match negated(prev.word) {
+                Some(base) => prev.word = base,
+                None => {
+                    out.pop();
+                }
+            }
+        } else if !drop {
             out.push(Token {
                 word,
                 starts_sentence,
@@ -324,7 +357,7 @@ mod tests {
 
     #[test]
     fn tokenizes_on_non_letters() {
-        let t: Vec<_> = tokens("A-hunting, they're (Obs.) preëminent")
+        let t: Vec<_> = tokens("A-hunting, they're (Obs.) preëminent", |_| true)
             .iter()
             .map(|t| t.word)
             .collect();
@@ -332,7 +365,7 @@ mod tests {
     }
 
     fn words(text: &str) -> Vec<&str> {
-        tokens(text).iter().map(|t| t.word).collect()
+        tokens(text, |_| true).iter().map(|t| t.word).collect()
     }
 
     #[test]
@@ -356,14 +389,39 @@ mod tests {
     #[test]
     fn drops_apostrophe_clitics_but_keeps_the_stem() {
         assert_eq!(
-            words("the Lord's table, don't, 'tis, she'll, o'clock"),
-            ["the", "Lord", "table", "don", "tis", "she", "o", "clock"]
+            words("the Lord's table, 'tis, she'll, o'clock, we've, I'm"),
+            [
+                "the", "Lord", "table", "tis", "she", "o", "clock", "we", "I"
+            ]
         );
     }
 
     #[test]
+    fn maps_n_t_contractions_to_their_base() {
+        let cases = [
+            ("don't", "do"),
+            ("won't", "will"),
+            ("can't", "can"),
+            ("shan't", "shall"),
+            ("isn't", "is"),
+            ("doesn't", "does"),
+            ("wasn't", "was"),
+            ("couldn't", "could"),
+        ];
+        for (text, base) in cases {
+            assert_eq!(
+                words(&format!("it {text} go")),
+                ["it", base, "go"],
+                "{text}"
+            );
+        }
+        assert_eq!(words("it ain't so"), ["it", "so"]);
+        assert_eq!(words("Don't go"), ["do", "go"]);
+    }
+
+    #[test]
     fn marks_sentence_and_line_starts() {
-        let t = tokens("A dog. Barks loudly; Polish\nsong: Old one");
+        let t = tokens("A dog. Barks loudly; Polish\nsong: Old one", |_| true);
         let starts: Vec<_> = t.iter().map(|t| (t.word, t.starts_sentence)).collect();
         assert_eq!(
             starts,
@@ -378,6 +436,51 @@ mod tests {
                 ("one", false),
             ]
         );
+    }
+
+    fn starts(text: &str, known: &[&str]) -> Vec<(String, bool)> {
+        tokens(text, |w| known.contains(&w))
+            .iter()
+            .map(|t| (t.word.to_string(), t.starts_sentence))
+            .collect()
+    }
+
+    #[test]
+    fn an_abbreviation_period_does_not_start_a_sentence() {
+        let start_of = |text: &str, w: &str| {
+            starts(text, &["dog", "bark"])
+                .into_iter()
+                .find(|(x, _)| x == w)
+                .unwrap()
+                .1
+        };
+        assert!(!start_of("as in e.g. Polish", "Polish"));
+        assert!(!start_of("an old term (Obs.) Polish", "Polish"));
+        assert!(!start_of("the city of St. Louis", "Louis"));
+        assert!(!start_of("by Mr. Smith", "Smith"));
+        assert!(start_of("a dog. Polish", "Polish"));
+        assert!(start_of("a bark. Polish", "Polish"));
+        assert!(start_of("see 19th. Polish", "Polish"));
+        assert!(start_of("it ended... Polish", "Polish"));
+    }
+
+    #[test]
+    fn a_parenthesised_capital_is_mid_sentence() {
+        let t = starts("the (Polish) poet", &[]);
+        assert_eq!(t[1], ("Polish".to_string(), false));
+    }
+
+    #[test]
+    fn i_resolves_to_the_pronoun_not_a_capital_letter_node() {
+        let words = ["I", "i", "Roman"];
+        let index = idx(&words);
+        let l = Lemmatizer::new(&index);
+        assert_eq!(word(&l, "I"), Some(1));
+        assert_eq!(word(&l, "Roman"), Some(2));
+        let no_pronoun = ["I"];
+        let index = idx(&no_pronoun);
+        let l = Lemmatizer::new(&index);
+        assert_eq!(word(&l, "I"), None);
     }
 
     #[test]
