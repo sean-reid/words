@@ -20,6 +20,20 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: "Words Han";
+  src: url("/fonts/words-han-a.woff2") format("woff2");
+  unicode-range: U+3400-4DBF, U+F900-FAFF, U+2F800-2FA1F;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Words Han";
+  src: url("/fonts/words-han-b.woff2") format("woff2");
+  unicode-range: U+20000-2F7FF;
+  font-display: swap;
+}
+
 :root {
   --magnifier: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='8.5' cy='8.5' r='5.5' fill='none' stroke='black' stroke-width='1.6'/%3E%3Cpath d='M12.7 12.7L18 18' stroke='black' stroke-width='1.6'/%3E%3C/svg%3E");
   color-scheme: light;
@@ -34,8 +48,8 @@
   --grey-2: #726f6a;
   --grey-3: #9d9a93;
   --grey-4: #726f6a;
-  --serif: "Words Serif", Georgia, serif;
-  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --serif: "Words Serif", "Words Han", Georgia, serif;
+  --mono: "JetBrains Mono", "Words Han", ui-monospace, monospace;
   font-synthesis: weight small-caps;
 }
 

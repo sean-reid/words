@@ -20,6 +20,7 @@ import { attachInput } from "./input";
 import { NEIGHBOURHOOD_CAP, neighbourhood, rankOf } from "./neighbourhood";
 import { type Palette, type Renderer, type Rgb, createRenderer } from "./gl";
 import { Collider, labelBudget } from "./labels";
+import { requestRareHan } from "./rare-han";
 
 export interface MapData {
   n: number;
@@ -63,8 +64,8 @@ const FALLBACK = {
   soft: "#625c51",
   rule: "#c9c1b1",
   accent: "#b3301b",
-  serif: '"Words Serif", Georgia, serif',
-  mono: '"JetBrains Mono", ui-monospace, monospace',
+  serif: '"Words Serif", "Words Han", Georgia, serif',
+  mono: '"JetBrains Mono", "Words Han", ui-monospace, monospace',
 };
 
 interface Theme {
@@ -232,6 +233,7 @@ export function createMap(
     const budget = labelBudget(width, height, view.z, n);
     const label = (id: number, font: string, fill: string, lift: number) => {
       const text = wordOf(id);
+      requestRareHan(text);
       ctx.font = HAN.test(text) ? font.replace("italic ", "") : font;
       const w = ctx.measureText(text).width;
       const x0 = sx(id, k);
