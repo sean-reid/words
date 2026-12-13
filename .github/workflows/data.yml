@@ -75,7 +75,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/source
-          key: source-${{ matrix.url }}
+          key: source-${{ matrix.url }}-${{ matrix.sha256 }}
       - name: fetch the source
         if: matrix.cached && steps.source.outputs.cache-hit != 'true'
         shell: bash
