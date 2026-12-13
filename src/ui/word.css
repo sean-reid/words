@@ -1,0 +1,137 @@
+.ws-word h1 {
+  margin: 0 0 0.4rem;
+  font-family: var(--serif, Georgia, serif);
+  font-size: 2.1rem;
+  font-style: italic;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  color: var(--accent, #b3301b);
+}
+.ws-word h2,
+.ws-path label:not(.ws-toggle) {
+  margin: 0 0 0.6rem;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 0.78rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--grey-600, #625c51);
+}
+.ws-close {
+  float: right;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-left: 1rem;
+  color: var(--grey-600, #625c51);
+}
+.ws-lede {
+  margin: 0 0 1.4rem;
+  color: var(--grey-600, #625c51);
+}
+.num {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 0.82em;
+  font-variant-numeric: tabular-nums;
+}
+.ws-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.2rem;
+}
+.ws-words {
+  margin: 0.3rem 0 0.6rem;
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+.ws-more {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--grey-600, #625c51);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ws-suggest {
+  position: absolute;
+  z-index: 10;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--paper, #f4efe6);
+  border: 1px solid var(--grey-300, #c9c1b1);
+  font-family: var(--serif, Georgia, serif);
+}
+.ws-suggest li {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.8rem;
+  color: var(--ink, #1b1a17);
+  cursor: pointer;
+}
+.ws-suggest li[aria-selected="true"],
+.ws-suggest li:hover {
+  background: var(--grey-100, #e8e1d3);
+}
+
+.ws-path {
+  position: relative;
+  display: grid;
+  gap: 0.2rem 1rem;
+}
+.ws-field {
+  position: relative;
+  display: grid;
+}
+.ws-field label {
+  margin-bottom: 0.1rem;
+}
+.ws-field + .ws-field {
+  margin-top: 0.8rem;
+}
+.ws-input {
+  min-height: 44px;
+  border: 0;
+  border-bottom: 1px solid var(--ink, #1b1a17);
+  background: none;
+  padding: 0 0.1rem;
+  font: inherit;
+  color: var(--ink, #1b1a17);
+}
+.ws-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  color: var(--grey-600, #625c51);
+  font-size: 0.95rem;
+}
+.ws-toggle input {
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--ink, #1b1a17);
+}
+.ws-result {
+  margin: 0.3rem 0 0;
+  min-height: 1.45em;
+}
+.ws-chain {
+  font-style: italic;
+  line-height: 1.7;
+}
+.ws-chain i {
+  padding: 0 0.15rem;
+  font-style: normal;
+  color: var(--grey-600, #625c51);
+}
+
+@media (max-width: 900px) {
+  .ws-word h1 {
+    font-size: 1.75rem;
+  }
+}
