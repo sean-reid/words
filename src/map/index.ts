@@ -250,13 +250,12 @@ export function createMap(
         h: size * 1.5,
       });
     }
-    const hide = !!options.hideFunctionWords;
     for (let i = 0; i < n && shown < budget && visible < 1500; i++) {
       const id = data.order[i]!;
       const x = sx(id, k);
       const y = sy(id, k);
       if (x < -20 || y < -10 || x > width + 20 || y > height + 10) continue;
-      if (hide && data.flags[id]! & FUNCTION_WORD) continue;
+      if (data.flags[id]! & FUNCTION_WORD || wordOf(id).length < 3) continue;
       visible++;
       if (id !== selected && label(id, fontPlain, css.ink, 0)) shown++;
     }
