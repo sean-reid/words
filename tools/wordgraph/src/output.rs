@@ -128,6 +128,26 @@ pub fn run(g: &Graph, report: &BuildReport, outdir: &str) -> anyhow::Result<()> 
         timed("layout", || crate::embed::embed(n, &w, &ep))
     };
     let core: Vec<bool> = scc.iter().map(|&c| c == core_id).collect();
+    let band: Vec<u8> = (0..n)
+        .map(|u| {
+            if core[u] {
+                0
+            } else if kern[u] {
+                1
+            } else if depth[u].is_none() {
+                4
+            } else if outdeg[u] > 0 {
+                2
+            } else {
+                3
+            }
+        })
+        .collect();
+    let pos = if std::env::var("NORINGS").is_ok() {
+        pos
+    } else {
+        crate::rings::rings(&pos, &band, 5, 0.04)
+    };
     timed("render", || {
         render::png(&format!("{outdir}/layout.png"), &pos, &core, 2000)
     })?;

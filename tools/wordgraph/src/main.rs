@@ -6,6 +6,7 @@ mod lemma;
 mod metrics;
 mod output;
 mod render;
+mod rings;
 mod source;
 
 use anyhow::{Context, bail};

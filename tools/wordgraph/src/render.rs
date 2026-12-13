@@ -7,7 +7,7 @@ pub fn png(path: &str, pos: &[[f32; 2]], highlight: &[bool], size: u32) -> anyho
     xs.sort_by(f32::total_cmp);
     ys.sort_by(f32::total_cmp);
     let q = |v: &[f32], f: f32| v[((v.len() - 1) as f32 * f) as usize];
-    let (x0, x1, y0, y1) = (q(&xs, 0.002), q(&xs, 0.998), q(&ys, 0.002), q(&ys, 0.998));
+    let (x0, x1, y0, y1) = (q(&xs, 0.0), q(&xs, 1.0), q(&ys, 0.0), q(&ys, 1.0));
     let span = (x1 - x0).max(y1 - y0) * 1.05;
     let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
     let s = size as usize;
