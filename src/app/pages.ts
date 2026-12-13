@@ -9,6 +9,9 @@ const SHORT: Record<string, string> = {
   "webster-1913": "Webster's 1913",
   wordnet: "WordNet",
   "wiktionary-en": "Wiktionary",
+  "wiktionary-fr": "Wiktionary FR",
+  "wiktionary-de": "Wiktionary DE",
+  "wiktionary-ru": "Wiktionary RU",
   "toki-pona": "Toki Pona",
   shuowen: "Shuowen",
 };
