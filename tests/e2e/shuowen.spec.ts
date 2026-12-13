@@ -75,12 +75,20 @@ test("a character shows how it is built and its component links to that characte
   await expect(page.locator("#word .ws-structure")).toHaveCount(0);
 });
 
-test("phonetics and readings read as sentences, and a repeated reading is dropped", async ({
+test("phonetics, readings and descriptions of form read as sentences", async ({
   page,
 }) => {
   await page.goto(`${DICT}/${encodeURIComponent("玖")}`);
   await expect(page.locator("#word .ws-structure")).toHaveText(
     "From 玉, sounds like 久. Read like 芑.",
+  );
+  await page.goto(`${DICT}/${encodeURIComponent("玤")}`);
+  await expect(page.locator("#word .ws-structure")).toHaveText(
+    "From 玉, sounds like 丰. Read like 瓜瓞菶菶 (詩).",
+  );
+  await page.goto(`${DICT}/${encodeURIComponent("包")}`);
+  await expect(page.locator("#word .ws-structure")).toHaveText(
+    "Picture: 象人褢妊; 象子未成形也.",
   );
   await page.goto(`${DICT}/${encodeURIComponent("䞪")}`);
   await expect(page.locator("#word .ws-structure")).toHaveText(

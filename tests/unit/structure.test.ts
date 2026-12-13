@@ -33,12 +33,12 @@ describe("structure.bin decoder", () => {
     const body = [
       ...varint(0),
       ...varint(2),
-      ...varint(0 << 1),
+      ...varint(0 << 2),
       ...varint(0),
-      ...varint((1 << 1) | 1),
+      ...varint((1 << 2) | 1),
       ...varint(0x2f800),
       ...varint(1),
-      ...varint(4 << 1),
+      ...varint(4 << 2),
       ...varint(1),
     ];
     const s = decodeStructure(file(3, body), 3);
@@ -49,6 +49,39 @@ describe("structure.bin decoder", () => {
     ]);
     expect(s.refs(2)).toEqual([{ role: "variant", id: 1 }]);
     expect(() => s.refs(3)).toThrow(RangeError);
+  });
+
+  const bytesOf = (s: string) => Array.from(new TextEncoder().encode(s));
+
+  it("reads phrases, with and without a book title", () => {
+    const body = [
+      ...varint(2),
+      ...varint((3 << 2) | 2),
+      ...varint(bytesOf("象人").length),
+      ...bytesOf("象人"),
+      ...varint((2 << 2) | 3),
+      ...varint(bytesOf("瓜瓞菶菶").length),
+      ...bytesOf("瓜瓞菶菶"),
+      ...varint(bytesOf("詩").length),
+      ...bytesOf("詩"),
+    ];
+    expect(decodeStructure(file(1, body), 1).refs(0)).toEqual([
+      { role: "form", text: "象人" },
+      { role: "reading", text: "瓜瓞菶菶", note: "詩" },
+    ]);
+  });
+
+  it("rejects a phrase that overruns the file or is not UTF-8", () => {
+    const over = [1, (3 << 2) | 2, 5, ...bytesOf("象")];
+    expect(() => decodeStructure(file(1, over))).toThrow(/overruns/);
+    const note = [1, (2 << 2) | 3, 1, 0x61, 9, 0x62];
+    expect(() => decodeStructure(file(1, note))).toThrow(/overruns/);
+    const bad = [1, (3 << 2) | 2, 2, 0xc3, 0x28];
+    expect(() => decodeStructure(file(1, bad))).toThrow(/not valid UTF-8/);
+    const badNote = [1, (2 << 2) | 3, 1, 0x61, 1, 0xff];
+    expect(() => decodeStructure(file(1, badNote))).toThrow(/not valid UTF-8/);
+    const noLength = [1, (3 << 2) | 2];
+    expect(() => decodeStructure(file(1, noLength))).toThrow(/bad varint/);
   });
 
   it("rejects corrupt input", () => {
@@ -62,18 +95,18 @@ describe("structure.bin decoder", () => {
       /bad varint/,
     );
     expect(() => decodeStructure(file(1, [...one, 0]))).toThrow(/trailing/);
-    expect(() => decodeStructure(file(1, [1, 5 << 1, 0]))).toThrow(
+    expect(() => decodeStructure(file(1, [1, 5 << 2, 0]))).toThrow(
       /unknown role 5/,
     );
     expect(() => decodeStructure(file(1, [1, 0, 1]))).toThrow(
       /node 1 out of range/,
     );
-    expect(() => decodeStructure(file(1, [1, 1, ...varint(0x110000)]))).toThrow(
-      /bad character/,
-    );
-    expect(() => decodeStructure(file(1, [1, 1, ...varint(0xd800)]))).toThrow(
-      /bad character/,
-    );
+    expect(() =>
+      decodeStructure(file(1, [1, (1 << 2) | 1, ...varint(0x110000)])),
+    ).toThrow(/bad character/);
+    expect(() =>
+      decodeStructure(file(1, [1, (1 << 2) | 1, ...varint(0xd800)])),
+    ).toThrow(/bad character/);
     expect(() =>
       decodeStructure(file(1, [1, 0, 0x80, 0x80, 0x80, 0x80, 0x80, 1])),
     ).toThrow(/bad varint/);
@@ -92,6 +125,16 @@ describe.skipIf(!out)("structure.bin from the shuowen fixture", () => {
     const linked = Array.from({ length: s.n }, (_, i) => s.refs(i))
       .flat()
       .filter((r): r is { role: typeof r.role; id: number } => "id" in r);
+    expect(refs.length).toBeGreaterThan(0);
+    expect(s.refs(words.find("玤"))).toContainEqual({
+      role: "reading",
+      text: "瓜瓞菶菶",
+      note: "詩",
+    });
+    expect(s.refs(words.find("包"))).toContainEqual({
+      role: "form",
+      text: "象子未成形也",
+    });
     expect(linked.length).toBeGreaterThan(0);
     for (const r of linked) expect(words.word(r.id)).not.toBe("");
   });
