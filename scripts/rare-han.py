@@ -3,7 +3,7 @@
 
   python3 -m venv /tmp/rh && /tmp/rh/bin/pip install fonttools brotli
   /tmp/rh/bin/python scripts/rare-han.py build [--work DIR]   regenerate list and fonts
-  /tmp/rh/bin/python scripts/rare-han.py check [--work DIR]   compare the list to the pinned Shuowen source
+  python3 scripts/rare-han.py check [--work DIR]              compare the list to the pinned Shuowen source
 
 The list holds every code point in the rare ranges that Shuowen headwords, variants or
 explanations use. HanaMinA serves the "A" file, HanaMinB the "B" file.

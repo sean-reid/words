@@ -28,6 +28,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run size
+      - run: python3 scripts/rare-han.py check --work "$RUNNER_TEMP/rare-han"
       - run: npm audit --audit-level=high
 
   wordgraph:
