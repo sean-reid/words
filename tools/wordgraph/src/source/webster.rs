@@ -63,7 +63,7 @@ fn pronunciation_matches(head: &str, next: &str) -> bool {
 
 fn split_headwords(line: &str) -> Vec<String> {
     line.split(';')
-        .map(|h| h.trim().trim_end_matches('.').to_lowercase())
+        .map(|h| h.trim().trim_end_matches('.').to_string())
         .filter(|h| !h.is_empty())
         .collect()
 }
@@ -198,12 +198,12 @@ mod tests {
     fn parses_entries_senses_and_variants() {
         let e = parse_text(SAMPLE);
         assert_eq!(e.len(), 2);
-        assert_eq!(e[0].headwords, vec!["aback"]);
+        assert_eq!(e[0].headwords, vec!["ABACK"]);
         assert!(e[0].text.contains("Toward the back or rear"));
         assert!(e[0].text.contains("Behind; in the rear."));
         assert!(!e[0].text.contains("Therewith"));
         assert!(!e[0].text.contains("surprised"));
-        assert_eq!(e[1].headwords, vec!["color", "colour"]);
+        assert_eq!(e[1].headwords, vec!["COLOR", "COLOUR"]);
         assert!(e[1].text.contains("A property of light."));
         assert!(!e[1].text.contains("Obs"));
         assert!(!e[1].text.contains("Not a definition"));
@@ -225,7 +225,7 @@ mod tests {
     #[test]
     fn falls_back_to_the_first_paragraph() {
         let e = parse_text("A PER SE\nA per se Etym: (L. per se), one preeminent; a nonesuch.\n");
-        assert_eq!(e[0].headwords, vec!["a per se"]);
+        assert_eq!(e[0].headwords, vec!["A PER SE"]);
         assert!(e[0].text.contains("one preeminent"));
         assert!(!e[0].text.contains("per se"));
         assert!(!e[0].text.contains("L."));
