@@ -8,7 +8,7 @@ import {
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { gzipSync } from "node:zlib";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 export const VERSION = "2026-12-12.1";
 
@@ -21,6 +21,7 @@ export function laidOut(out: string, id = "webster-1913"): string {
     "meta.json",
     ...meta.files.map((x: { file: string }) => x.file),
   ]) {
+    mkdirSync(dirname(join(dir, f)), { recursive: true });
     copyFileSync(join(out, f), join(dir, f));
   }
   const keys = ["name", "url", "licence", "nodes", "edges", "kernel", "core"];

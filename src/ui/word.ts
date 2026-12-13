@@ -1,6 +1,7 @@
 import { type Neighbours, neighbours } from "../graph/neighbours";
 import { describe } from "../graph/describe";
 import { structureLine } from "./structure";
+import { definitionList } from "./definition";
 import { capNote } from "../map/neighbourhood";
 import { type Dataset, dictHref, link, plainClick } from "./context";
 
@@ -118,6 +119,15 @@ export function renderWord(el: HTMLElement, ctx: WordContext): void {
     column("Defined by", keep(nb.defined), data),
     column("Helps define", keep(nb.helps), data),
   );
+
+  void data.definitions?.(id).then((senses) => {
+    try {
+      const block = senses && definitionList(senses, dict, words);
+      if (block && h1.isConnected) h1.after(block);
+    } catch {
+      /* a bad shard leaves the page without a definition */
+    }
+  });
 
   void data.structure?.().then((s) => {
     try {

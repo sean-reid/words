@@ -139,3 +139,36 @@
     font-size: 1.75rem;
   }
 }
+
+.ws-def {
+  margin: 0 0 1.4rem;
+}
+.ws-def ol {
+  margin: 0;
+  padding-left: 1.6em;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ws-def ol.ws-def-one {
+  padding-left: 0;
+  list-style: none;
+}
+.ws-def li {
+  padding-left: 0.2em;
+}
+.ws-def li + li {
+  margin-top: 0.35rem;
+}
+.ws-def li::marker {
+  font-family: var(--mono);
+  font-size: 0.85em;
+  color: var(--ink-soft);
+}
+.ws-pos {
+  font-variant: small-caps;
+  letter-spacing: 0.03em;
+  color: var(--ink-soft);
+}
+.ws-def-more {
+  margin-top: 0.2rem;
+}
