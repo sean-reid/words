@@ -8,6 +8,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # typescript-eslint 8.75 accepts typescript below 6.1.
+      - dependency-name: typescript
+        versions: [">=6.1.0"]
   - package-ecosystem: cargo
     directory: /tools/wordgraph
     schedule:
