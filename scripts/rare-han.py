@@ -28,6 +28,7 @@ WORKFLOW = ROOT / ".github" / "workflows" / "data.yml"
 FONT_URL = "https://snapshot.debian.org/file/ced6ff9dde5592d7e668cb566922bdd08e15fbd9"
 FONT_SHA256 = "ead623c26f77cb15874dae03d6f581e890225eacfe3fbe9f0665ecd6f4effd11"
 FAMILY = "Words Han"
+FONT_VERSION = "20170904"
 
 # Code points outside these ranges are left to the system fonts.
 RARE = [(0x3400, 0x4DBF), (0xF900, 0xFAFF), (0x20000, 0x2FA1F)]
@@ -118,9 +119,9 @@ def hanazono(work):
     return out
 
 
-def rename(font):
+def rename(font, key):
     name = font["name"]
-    name.names = [r for r in name.names if r.nameID in (3, 13, 14) and r.langID == 0x409]
+    name.names = []
     copyright = (
         "Copyright (c) 2011, GlyphWiki Project (kamichi@fonts.jp), with Reserved Font Name "
         '"Hanazono Font", "HanaMinA", "HanaMinB". This Font Software is licensed under the '
@@ -130,13 +131,14 @@ def rename(font):
         (0, copyright),
         (1, FAMILY),
         (2, "Regular"),
+        (3, f"{FAMILY} {key};{FONT_VERSION}"),
         (4, FAMILY),
         (6, FAMILY.replace(" ", "-")),
     ):
         name.setName(text, nid, 3, 1, 0x409)
 
 
-def subset(source, cps, out):
+def subset(source, cps, out, key):
     from fontTools import subset as ft
     from fontTools.ttLib import TTFont
 
@@ -146,13 +148,13 @@ def subset(source, cps, out):
     opts.hinting = False
     opts.notdef_outline = True
     opts.drop_tables += ["FFTM"]
-    opts.name_IDs = [3, 13, 14]
+    opts.name_IDs = []
     opts.name_languages = [0x409]
     font = TTFont(io.BytesIO(source))
     sub = ft.Subsetter(opts)
     sub.populate(unicodes=cps)
     sub.subset(font)
-    rename(font)
+    rename(font, key)
     font.flavor = "woff2"
     font.save(out)
 
@@ -164,7 +166,7 @@ def build(work):
     for key, in_a in (("A", True), ("B", False)):
         part = [c for c in cps if within(c, FROM_A) == in_a]
         out = FONTS / f"words-han-{key.lower()}.woff2"
-        subset(src[key], part, out)
+        subset(src[key], part, out, key)
         print(f"{out.name}: {len(part)} code points, {out.stat().st_size} bytes")
 
 

@@ -8,8 +8,8 @@ const list = readFileSync("scripts/rare-han-codepoints.txt", "utf8")
 
 const css = readFileSync("src/style.css", "utf8");
 
-// Reads the cmap (format 12 and 4) of a woff2 by decoding it with the platform's brotli.
-async function cmapOf(file: string): Promise<Set<number>> {
+// Returns one table of a woff2, decoded with the platform's brotli.
+async function table(file: string, wanted: string): Promise<Buffer> {
   const { brotliDecompressSync } = await import("node:zlib");
   const buf = readFileSync(file);
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
@@ -107,12 +107,16 @@ async function cmapOf(file: string): Promise<Set<number>> {
   }
   const data = brotliDecompressSync(buf.subarray(pos, pos + compressedSize));
   let off = 0;
-  let cmap: Buffer | undefined;
   for (const t of tables) {
-    if (t.tag === "cmap") cmap = data.subarray(off, off + t.len);
+    if (t.tag === wanted) return data.subarray(off, off + t.len);
     off += t.len;
   }
-  const c = new DataView(cmap!.buffer, cmap!.byteOffset, cmap!.byteLength);
+  throw new Error(`no ${wanted} table in ${file}`);
+}
+
+async function cmapOf(file: string): Promise<Set<number>> {
+  const cmap = await table(file, "cmap");
+  const c = new DataView(cmap.buffer, cmap.byteOffset, cmap.byteLength);
   const out = new Set<number>();
   for (let i = 0; i < c.getUint16(2); i++) {
     const at = c.getUint32(4 + i * 8 + 4);
@@ -170,6 +174,31 @@ describe("Words Han", () => {
       }
     }
     expect(covered.size).toBe(list.length);
+  });
+
+  it("keeps no Hanazono Reserved Font Name in its identifying names", async () => {
+    for (const file of faces().map((f) => f.file)) {
+      const name = await table(file, "name");
+      const dv = new DataView(name.buffer, name.byteOffset, name.byteLength);
+      const count = dv.getUint16(2);
+      const store = dv.getUint16(4);
+      const seen = new Set<number>();
+      for (let i = 0; i < count; i++) {
+        const rec = 6 + i * 12;
+        const id = dv.getUint16(rec + 6);
+        const at = store + dv.getUint16(rec + 10);
+        const len = dv.getUint16(rec + 8);
+        const text = Buffer.from(name.subarray(at, at + len))
+          .swap16()
+          .toString("utf16le");
+        seen.add(id);
+        if ([1, 3, 4, 6, 16, 17].includes(id)) {
+          expect(text, `name ${id} of ${file}`).not.toMatch(/hana/i);
+          expect(text).toContain("Words");
+        }
+      }
+      expect(seen.has(3)).toBe(true);
+    }
   });
 
   it("matches the Shuowen commit pinned for the data build", () => {
