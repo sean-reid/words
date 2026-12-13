@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { decodeLayout, decodeWords } from "../../src/data/format";
 import { mapData } from "./fixtures/data-dir";
-import { scan } from "./fixtures/pixels";
+import { lineShare, scan, type Pt } from "./fixtures/pixels";
 
 const DICT = "/webster-1913";
 const out = join(mapData, "mini");
@@ -56,6 +56,47 @@ const mapAccent = async (page: Page) => {
   return accentPixels(page, (await map.boundingBox())!);
 };
 
+// Share of the points along each word-to-word segment that are accent coloured.
+const shareAlong = async (page: Page, pairs: [string, string][]) => {
+  const map = page.locator("#map");
+  await map.scrollIntoViewIfNeeded();
+  const box = (await map.boundingBox())!;
+  return lineShare(
+    page,
+    pairs.map(([a, b]): [Pt, Pt] => [onPage(box, a), onPage(box, b)]),
+  );
+};
+
+const darkness = async (page: Page, word: string) => {
+  const map = page.locator("#map");
+  await map.scrollIntoViewIfNeeded();
+  const [x, y] = onPage((await map.boundingBox())!, word);
+  return scan(
+    page,
+    (d, w, h, c) => {
+      let n = 0;
+      for (let j = Math.round(c[1]!) - 4; j <= c[1]! + 4; j++) {
+        for (let i = Math.round(c[0]!) - 4; i <= c[0]! + 4; i++) {
+          if (i < 0 || j < 0 || i >= w || j >= h) continue;
+          n += 255 - d[4 * (j * w + i)]!;
+        }
+      }
+      return n;
+    },
+    [x, y],
+  );
+};
+
+const gateData = (page: Page) => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  void page.route("**/graph.bin", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  return release;
+};
+
 async function open(page: Page, path = DICT) {
   await page.goto(path);
   await expect(page.locator("#search")).toBeEnabled();
@@ -65,8 +106,6 @@ async function open(page: Page, path = DICT) {
   return map;
 }
 
-const mapBox = async (page: Page) =>
-  (await page.locator("#map").boundingBox())!;
 const wordHeading = (page: Page) => page.locator("#word h1");
 
 test("clicking a word on the map opens its word view and URL", async ({
@@ -126,23 +165,157 @@ test("search is disabled with a reason on the index page", async ({ page }) => {
   await expect(search).toHaveValue("");
 });
 
-test("the back button restores the earlier selection", async ({ page }) => {
+test("search stays disabled while the dictionary loads", async ({ page }) => {
+  const release = gateData(page);
+  await page.goto(DICT);
+  const search = page.locator("#search");
+  await expect(page.locator("#progress")).toContainText("Loading");
+  await expect(search).toBeDisabled();
+  await expect(search).toHaveAttribute("placeholder", /dictionary/);
+  release();
+  await expect(search).toBeEnabled();
+  await expect(search).toHaveAttribute("placeholder", "Find a word");
+});
+
+test("leaving mid-load mounts nothing and a later visit works", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const release = gateData(page);
+  await page.goto(`${DICT}/moon`);
+  await expect(page.locator("#progress")).toContainText("Loading");
+  await page.getByRole("link", { name: "words", exact: true }).click();
+  await expect(page.locator(".dicts")).toBeVisible();
+  release();
+  await page.waitForTimeout(500);
+  await expect(page.locator("canvas")).toHaveCount(0);
+  await expect(page.locator("#search")).toBeDisabled();
+  await page.locator(".dicts h2 a").first().click();
+  await expect(page.locator("#map canvas")).toHaveCount(2);
+  await expect(page.locator("#search")).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+
+test("a map chunk that fails to load shows a retry and keeps the summary", async ({
+  page,
+}) => {
+  await page.route("**/assets/explorer-*.js", (r) => r.abort());
+  await page.goto(DICT);
+  const alert = page.locator("#map [role=alert]");
+  await expect(alert).toContainText("Could not load the map");
+  await expect(page.locator("#summary")).toContainText("12 words");
+  await expect(page.locator("#search")).toBeDisabled();
+  await page.unroute("**/assets/explorer-*.js");
+  await alert.getByRole("button", { name: "Retry" }).click();
+  await expect(page.locator("#map canvas")).toHaveCount(2);
+  await expect(alert).toHaveCount(0);
+  await expect(page.locator("#search")).toBeEnabled();
+});
+
+test("a mount that throws tears down what it attached and offers a retry", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const flag = window as { boom?: boolean };
+    const after = Element.prototype.after;
+    Element.prototype.after = function (this: Element, ...nodes) {
+      if (this.id === "search" && flag.boom) throw new Error("boom");
+      return after.apply(this, nodes);
+    };
+    flag.boom = true;
+  });
+  await page.goto(DICT);
+  const alert = page.locator("#map [role=alert]");
+  await expect(alert).toContainText("Could not load the map");
+  await expect(page.locator("canvas")).toHaveCount(0);
+  await expect(page.locator("#path-section")).toBeHidden();
+  await expect(page.locator("#path-section input")).toHaveCount(0);
+  await expect(page.locator("#search")).toBeDisabled();
+  await expect(page.locator("#summary")).toContainText("12 words");
+  await page.evaluate(() => ((window as { boom?: boolean }).boom = false));
+  await alert.getByRole("button", { name: "Retry" }).click();
+  await expect(page.locator("#map canvas")).toHaveCount(2);
+  await expect(page.locator("#search")).toBeEnabled();
+});
+
+test("on a phone the word view scrolls into view after a tap", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "mobile", "needs the narrow layout");
+  await page.setViewportSize({ width: 375, height: 480 });
+  const map = await open(page);
+  const box = (await map.boundingBox())!;
+  expect(
+    await page.evaluate(() => document.getElementById("word")!.offsetTop),
+  ).toBeGreaterThan(480);
+  await page.touchscreen.tap(...onPage(box, "moon"));
+  await expect(page).toHaveURL(`${DICT}/moon`);
+  await expect(wordHeading(page)).toBeInViewport();
+  await page.screenshot({ path: info.outputPath("phone-word.png") });
+});
+
+test("the back button restores the earlier selection on the map", async ({
+  page,
+}) => {
   await open(page);
+  const quiet = await mapAccent(page);
   const search = page.locator("#search");
   for (const w of ["sun", "moon"]) {
     await search.fill(w);
     await search.press("Enter");
     await expect(page).toHaveURL(`${DICT}/${w}`);
   }
+  await expect.poll(() => mapAccent(page)).toBeGreaterThan(quiet + 20);
+  const moon = await mapAccent(page);
   await page.goBack();
   await expect(page).toHaveURL(`${DICT}/sun`);
   await expect(wordHeading(page)).toHaveText("sun");
+  await expect.poll(() => mapAccent(page)).not.toBe(moon);
+  await expect.poll(() => mapAccent(page)).toBeGreaterThan(quiet + 20);
   await page.goBack();
   await expect(page).toHaveURL(DICT);
   await expect(page.locator("#word")).toBeEmpty();
+  await expect.poll(() => mapAccent(page)).toBeLessThan(quiet + 5);
   await page.goForward();
   await expect(wordHeading(page)).toHaveText("sun");
-  await expect(page.locator("#map canvas")).toHaveCount(2);
+  await expect.poll(() => mapAccent(page)).toBeGreaterThan(quiet + 20);
+});
+
+test("back and forward leave focus where it was", async ({ page }) => {
+  await open(page);
+  const search = page.locator("#search");
+  for (const w of ["sun", "moon"]) {
+    await search.fill(w);
+    await search.press("Enter");
+    await expect(wordHeading(page)).toHaveText(w);
+  }
+  await expect(wordHeading(page)).toBeFocused();
+  const toggle = page.locator("#function-words");
+  await toggle.focus();
+  await page.goBack();
+  await expect(wordHeading(page)).toHaveText("sun");
+  await expect(toggle).toBeFocused();
+  await page.goForward();
+  await expect(wordHeading(page)).toHaveText("moon");
+  await expect(toggle).toBeFocused();
+});
+
+test("focus held while the dataset lands stays put", async ({ page }) => {
+  const release = gateData(page);
+  await page.goto(`${DICT}/moon`);
+  const toggle = page.locator("#function-words");
+  await toggle.focus();
+  await expect(page.locator("#progress")).toContainText("Loading");
+  release();
+  await expect(page.locator("#search")).toBeEnabled();
+  await expect(wordHeading(page)).toHaveText("moon");
+  await expect(toggle).toBeFocused();
+});
+
+test("a word route loaded cold focuses the word heading", async ({ page }) => {
+  await open(page, `${DICT}/moon`);
+  await expect(wordHeading(page)).toBeFocused();
 });
 
 test("a path between two words is listed and drawn on the map", async ({
@@ -173,6 +346,62 @@ test("a path between two words is listed and drawn on the map", async ({
   await expect(page).toHaveURL(`${DICT}/star`);
   await expect(wordHeading(page)).toHaveText("star");
   await expect(chain).toContainText("moon");
+});
+
+test("picking another word keeps the path and the view", async ({ page }) => {
+  await open(page);
+  const inputs = page.locator("#path input[type=search]");
+  await inputs.nth(0).fill("light");
+  await page.locator("#path .ws-suggest li", { hasText: "light" }).click();
+  await inputs.nth(1).fill("moon");
+  await page.locator("#path .ws-suggest li", { hasText: "moon" }).click();
+  const route: [string, string][] = [
+    ["light", "star"],
+    ["star", "moon"],
+  ];
+  await expect.poll(() => shareAlong(page, route)).toBeGreaterThan(0.9);
+  const search = page.locator("#search");
+  await search.fill("sun");
+  await search.press("Enter");
+  await expect(wordHeading(page)).toHaveText("sun");
+  await page.waitForTimeout(800);
+  expect(await shareAlong(page, route)).toBeGreaterThan(0.9);
+});
+
+test("a click on the map selects without moving the view", async ({ page }) => {
+  const map = await open(page);
+  const box = (await map.boundingBox())!;
+  await page.mouse.click(...onPage(box, "star"));
+  await expect(wordHeading(page)).toHaveText("star");
+  await page.waitForTimeout(800);
+  const next: [string, string][] = [["star", "sun"]];
+  await expect.poll(() => shareAlong(page, next)).toBeGreaterThan(0.5);
+});
+
+test("closing the word replaces the history entry", async ({ page }) => {
+  await open(page, `${DICT}/moon`);
+  const length = await page.evaluate(() => history.length);
+  await page.locator("#word .ws-close").click();
+  await expect(page).toHaveURL(DICT);
+  expect(await page.evaluate(() => history.length)).toBe(length);
+  await page.locator("#search").fill("sun");
+  await page.locator("#search").press("Enter");
+  await page.mouse.click(2, 2);
+  await expect(page).toHaveURL(`${DICT}/sun`);
+});
+
+test("function words fade on the map until the toggle is on", async ({
+  page,
+}) => {
+  await open(page);
+  const faded = await darkness(page, "of");
+  const toggle = page.locator("#function-words");
+  await toggle.scrollIntoViewIfNeeded();
+  await toggle.check();
+  await expect.poll(() => darkness(page, "of")).toBeGreaterThan(faded + 40);
+  await toggle.scrollIntoViewIfNeeded();
+  await toggle.uncheck();
+  await expect.poll(() => darkness(page, "of")).toBeLessThanOrEqual(faded);
 });
 
 test("function words appear in the word view when the toggle is on", async ({
@@ -222,9 +451,29 @@ test("leaving the dictionary removes the map", async ({ page }) => {
   await expect(page.locator("#path-section")).toHaveCount(0);
 });
 
-test("the map region keeps its size at every width", async ({ page }) => {
+test("the map fills its region at every width", async ({ page }) => {
   await open(page);
-  const box = await mapBox(page);
-  expect(box.width).toBeGreaterThan(300);
-  expect(box.height).toBeGreaterThan(300);
+  for (const [w, h] of [
+    [375, 740],
+    [768, 1024],
+    [1440, 900],
+    [375, 740],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await expect
+      .poll(async () => {
+        const region = (await page.locator("#map").boundingBox())!;
+        const canvas = (await page
+          .locator("#map canvas")
+          .first()
+          .boundingBox())!;
+        return [
+          Math.round(region.width) === Math.round(canvas.width),
+          Math.round(region.height) === Math.round(canvas.height),
+          region.width > 300 && region.height > 300,
+        ];
+      })
+      .toEqual([true, true, true]);
+    await expect.poll(() => mapAccent(page)).toBeLessThan(5);
+  }
 });

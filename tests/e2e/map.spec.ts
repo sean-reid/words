@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { decodeGraph, decodeLayout, decodeWords } from "../../src/data/format";
 import { shortestPath } from "../../src/graph/path";
 import { mapData } from "./fixtures/data-dir";
-import { scan } from "./fixtures/pixels";
+import { lineShare, scan, type Pt } from "./fixtures/pixels";
 
 const out = join(mapData, "mini");
 const dev = "http://127.0.0.1:5174";
@@ -24,7 +24,6 @@ interface Size {
   w: number;
   h: number;
 }
-type Pt = [number, number];
 
 // Screen position of a node in the home view.
 const home = ({ w, h }: Size, id: number): Pt => {
@@ -66,36 +65,6 @@ const inkCount = (page: Page) =>
       return n;
     },
     null,
-  );
-
-// Share of points along the segments that have an accent-tinted pixel within one pixel.
-const lineShare = (page: Page, segs: [Pt, Pt][]) =>
-  scan(
-    page,
-    (d, w, h, s) => {
-      let hit = 0;
-      let all = 0;
-      for (const [a, b] of s) {
-        for (let t = 0.35; t <= 0.85; t += 0.05) {
-          const px = Math.round(a[0] + (b[0] - a[0]) * t);
-          const py = Math.round(a[1] + (b[1] - a[1]) * t);
-          all++;
-          let found = false;
-          for (let dy = -1; dy <= 1 && !found; dy++) {
-            for (let dx = -1; dx <= 1 && !found; dx++) {
-              const x = px + dx;
-              const y = py + dy;
-              if (x < 0 || y < 0 || x >= w || y >= h) continue;
-              const i = 4 * (y * w + x);
-              found = d[i]! - d[i + 1]! > 25 && d[i]! - d[i + 2]! > 25;
-            }
-          }
-          if (found) hit++;
-        }
-      }
-      return hit / all;
-    },
-    segs,
   );
 
 const open = async (page: Page) => {
@@ -184,6 +153,33 @@ test.describe("map", () => {
       await expect.poll(() => lineShare(page, segs)).toBe(0);
     });
   }
+
+  test("a path through a hidden function word still draws its node", async ({
+    page,
+  }) => {
+    const size = { w: 768, h: 1024 };
+    await page.setViewportSize({ width: size.w, height: size.h });
+    await page.goto("/map.html?d=mini&hide=1");
+    await page.waitForSelector("html[data-ready]");
+    const sky = words.find("sky");
+    const at = home(size, sky);
+    expect(await accentIn(page, at, 6)).toBe(0);
+    const ids = ["star", "sky", "moon"].map((w) => words.find(w));
+    await page.evaluate((i) => window.demo.map.showPath(i), ids);
+    await expect.poll(() => accentIn(page, at, 6)).toBeGreaterThan(8);
+  });
+
+  test("a path with fewer than two real nodes draws nothing", async ({
+    page,
+  }) => {
+    const size = { w: 768, h: 1024 };
+    await page.setViewportSize({ width: size.w, height: size.h });
+    await open(page);
+    const moon = words.find("moon");
+    await page.evaluate((i) => window.demo.map.showPath([i, 99999, -1]), moon);
+    await page.waitForTimeout(150);
+    expect(await accentIn(page, home(size, moon), 9)).toBe(0);
+  });
 
   test("a selected node without neighbours still gets its ring", async ({
     page,

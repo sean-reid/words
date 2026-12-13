@@ -107,3 +107,14 @@ test("touch targets are at least 44px", async ({ page }) => {
     expect(box.height, sel).toBeGreaterThanOrEqual(44);
   }
 });
+
+test("the word view states the map cap with the real neighbour count", async ({
+  page,
+}) => {
+  await page.goto("/demo/sun?cap=3");
+  await expect(page.locator("#word .ws-cap")).toHaveText(
+    "The map shows 3 of 5 neighbours.",
+  );
+  await page.goto("/demo/sun");
+  await expect(page.locator("#word .ws-cap")).toHaveCount(0);
+});
