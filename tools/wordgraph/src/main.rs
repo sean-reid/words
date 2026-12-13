@@ -10,22 +10,27 @@ mod source;
 mod stopwords;
 
 use anyhow::{Context, bail};
+use std::path::Path;
 use std::time::Instant;
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let [_, source, input, outdir] = args.as_slice() else {
-        bail!("usage: wordgraph <webster1913> <input> <outdir>");
+        bail!("usage: wordgraph <webster1913|wordnet> <input> <outdir>");
     };
     let t = Instant::now();
-    let text = std::fs::read_to_string(input).with_context(|| format!("reading {input}"))?;
     let entries = match source.as_str() {
-        "webster1913" => source::webster::parse(&text),
+        "webster1913" => {
+            let text =
+                std::fs::read_to_string(input).with_context(|| format!("reading {input}"))?;
+            source::webster::parse(&text)
+        }
+        "wordnet" => source::wordnet::parse(Path::new(input))?,
         other => bail!("unknown source {other}"),
     };
     eprintln!("parse: {} entries in {:.1?}", entries.len(), t.elapsed());
     if entries.is_empty() {
-        bail!("no entries found in {input}; is it the Gutenberg text of ebook 29765?");
+        bail!("no entries found in {input}; is it the right input for {source}?");
     }
     let t = Instant::now();
     let (g, report) = graph::Graph::build(&entries);
