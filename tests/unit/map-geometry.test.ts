@@ -78,19 +78,16 @@ describe("ruleRadii small bands", () => {
       new Uint8Array(parts.flatMap((p) => p.band)),
     );
 
-  it("gives a band under 1% of the nodes no rule of its own", () => {
+  it("gives the outermost band no rule of its own under 1% of the nodes", () => {
     const r = rings([ring(0, 0.2, 500), ring(3, 0.4, 500), ring(4, 0.46, 9)]);
     const rules = ruleRadii(r);
     expect(rules.map((x) => x.band)).toEqual([0, 3]);
     expect(rules[1]!.r).toBeGreaterThan(0.46);
   });
 
-  it("folds a small band between two large ones into the inner band", () => {
+  it("keeps the rule of any other band however thin", () => {
     const r = rings([ring(1, 0.2, 500), ring(2, 0.3, 5), ring(3, 0.4, 500)]);
-    const rules = ruleRadii(r);
-    expect(rules.map((x) => x.band)).toEqual([1, 3]);
-    expect(rules[0]!.r).toBeGreaterThan(0.3);
-    expect(rules[0]!.r).toBeLessThan(0.4);
+    expect(ruleRadii(r).map((x) => x.band)).toEqual([1, 2, 3]);
   });
 
   it("keeps a band at exactly 1%", () => {

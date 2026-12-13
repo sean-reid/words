@@ -40,13 +40,13 @@ const EDGE_PAD = 0.004;
 
 export const MIN_BAND_SHARE = 0.01;
 
-// One rule per band holding at least 1% of the nodes; smaller bands fold into the band inside them.
+// One rule per non-empty band; the outermost band folds into the band inside it when it holds under 1% of the nodes.
 export function ruleRadii(rings: Rings): Rule[] {
   const total = rings.count.reduce((a, c) => a + c, 0);
   const big: number[] = [];
   for (let b = 0; b < BANDS; b++) {
-    if (rings.count[b]! >= total * MIN_BAND_SHARE && rings.count[b])
-      big.push(b);
+    const thin = b === BANDS - 1 && rings.count[b]! < total * MIN_BAND_SHARE;
+    if (rings.count[b] && !thin) big.push(b);
   }
   return big.map((b, k) => {
     const next = big[k + 1] ?? BANDS;
