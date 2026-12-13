@@ -28,7 +28,7 @@ pub fn parse(input: &Path) -> Result<Vec<Entry>> {
         .into_iter()
         .map(|(lemma, g)| Entry {
             headwords: vec![lemma],
-            text: g.join(" "),
+            text: g.join("\n"),
         })
         .collect())
 }
@@ -73,7 +73,7 @@ fn clean_lemma(w: &str) -> String {
         .iter()
         .find_map(|m| w.strip_suffix(m))
         .unwrap_or(w);
-    w.to_lowercase()
+    w.to_string()
 }
 
 fn definition(gloss: &str) -> String {
@@ -105,6 +105,7 @@ mod tests {
             .map(|e| (e.headwords, e.text))
             .collect();
         let want = vec![
+            entry("Run", "move fast on foot"),
             entry("alpha", "a greek letter"),
             entry("animal", "a living organism that feeds on organic matter"),
             entry("bark", "make a sharp loud sound"),
@@ -157,7 +158,7 @@ mod tests {
             r#"a unit (used with "of"); a 5" board"#
         );
         assert_eq!(clean_lemma("odd(x)"), "odd(x)");
-        assert_eq!(clean_lemma("Outback(a)"), "outback");
+        assert_eq!(clean_lemma("Outback(a)"), "Outback");
     }
 
     #[test]

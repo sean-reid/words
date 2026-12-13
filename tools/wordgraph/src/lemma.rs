@@ -127,7 +127,7 @@ impl<'a> Lemmatizer<'a> {
     pub fn with_usage<'t>(mut self, texts: impl Iterator<Item = &'t str>) -> Self {
         for t in texts {
             for tok in tokens(t) {
-                if let Some(&id) = self.index.get(&tok) {
+                if let Some(id) = self.exact(&tok) {
                     self.usage[id as usize] += 1;
                 }
             }
@@ -135,11 +135,25 @@ impl<'a> Lemmatizer<'a> {
         self
     }
 
-    /// Resolves a lowercase token to a headword id: the token itself, an irregular form, then suffix rules.
-    pub fn resolve(&self, token: &str) -> Option<u32> {
-        if let Some(&id) = self.index.get(token) {
+    /// The headword spelled exactly like the token. A capitalised token mid-sentence prefers
+    /// the capitalised headword; anywhere else it is read in lowercase.
+    fn exact(&self, token: &Token) -> Option<u32> {
+        if token.is_capitalised()
+            && !token.starts_sentence
+            && let Some(&id) = self.index.get(token.word)
+        {
             return Some(id);
         }
+        self.index.get(&token.word.to_lowercase()).copied()
+    }
+
+    /// Resolves a token to a headword id: the token itself, an irregular form, then suffix rules.
+    pub fn resolve(&self, token: &Token) -> Option<u32> {
+        if let Some(id) = self.exact(token) {
+            return Some(id);
+        }
+        let token = token.word.to_lowercase();
+        let token = token.as_str();
         if let Some(base) = self.irregular.get(token) {
             return self.index.get(*base).copied();
         }
@@ -176,11 +190,48 @@ fn undouble(stem: &str) -> Option<&str> {
     (n >= 3 && b[n - 1] == b[n - 2] && !b"aeiou".contains(&b[n - 1])).then(|| &stem[..n - 1])
 }
 
-/// Splits definition text into lowercase alphabetic tokens; hyphens and apostrophes separate.
-pub fn tokens(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.split(|c: char| !c.is_alphabetic())
-        .filter(|t| !t.is_empty())
-        .map(str::to_lowercase)
+/// A word of definition text with its original case.
+pub struct Token<'a> {
+    pub word: &'a str,
+    /// The word opens the text, a line, or a sentence.
+    pub starts_sentence: bool,
+}
+
+impl Token<'_> {
+    pub fn is_capitalised(&self) -> bool {
+        self.word.chars().next().is_some_and(char::is_uppercase)
+    }
+}
+
+/// Splits definition text into alphabetic tokens that keep their case; hyphens and apostrophes separate.
+pub fn tokens(text: &str) -> Vec<Token<'_>> {
+    let mut out = Vec::new();
+    let mut starts_sentence = true;
+    let mut gap_from = 0;
+    let mut chars = text.char_indices().peekable();
+    while let Some((s, c)) = chars.next() {
+        if !c.is_alphabetic() {
+            continue;
+        }
+        let mut e = s + c.len_utf8();
+        while let Some(&(i, c)) = chars.peek() {
+            if !c.is_alphabetic() {
+                break;
+            }
+            e = i + c.len_utf8();
+            chars.next();
+        }
+        if text[gap_from..s].contains(['.', '!', '?', ';', ':', '\n']) {
+            starts_sentence = true;
+        }
+        gap_from = e;
+        out.push(Token {
+            word: &text[s..e],
+            starts_sentence,
+        });
+        starts_sentence = false;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -202,7 +253,13 @@ mod tests {
         ];
         let index = idx(&words);
         let l = Lemmatizer::new(&index);
-        let get = |t: &str| l.resolve(t).map(|i| words[i as usize]);
+        let get = |t: &str| {
+            l.resolve(&Token {
+                word: t,
+                starts_sentence: false,
+            })
+            .map(|i| words[i as usize])
+        };
         assert_eq!(get("running"), Some("run"));
         assert_eq!(get("stopped"), Some("stop"));
         assert_eq!(get("making"), Some("make"));
@@ -221,12 +278,56 @@ mod tests {
         let words = ["call", "calle"];
         let index = idx(&words);
         let l = Lemmatizer::new(&index).with_usage(["to call, call out", "calle"].into_iter());
-        assert_eq!(l.resolve("called").map(|i| words[i as usize]), Some("call"));
+        let called = Token {
+            word: "called",
+            starts_sentence: false,
+        };
+        assert_eq!(l.resolve(&called).map(|i| words[i as usize]), Some("call"));
     }
 
     #[test]
     fn tokenizes_on_non_letters() {
-        let t: Vec<_> = tokens("A-hunting, they're (Obs.) preëminent").collect();
-        assert_eq!(t, ["a", "hunting", "they", "re", "obs", "preëminent"]);
+        let t: Vec<_> = tokens("A-hunting, they're (Obs.) preëminent")
+            .iter()
+            .map(|t| t.word)
+            .collect();
+        assert_eq!(t, ["A", "hunting", "they", "re", "Obs", "preëminent"]);
+    }
+
+    #[test]
+    fn marks_sentence_and_line_starts() {
+        let t = tokens("A dog. Barks loudly; Polish\nsong: Old one");
+        let starts: Vec<_> = t.iter().map(|t| (t.word, t.starts_sentence)).collect();
+        assert_eq!(
+            starts,
+            [
+                ("A", true),
+                ("dog", false),
+                ("Barks", true),
+                ("loudly", false),
+                ("Polish", true),
+                ("song", true),
+                ("Old", true),
+                ("one", false),
+            ]
+        );
+    }
+
+    #[test]
+    fn capitalised_token_prefers_the_capitalised_headword_mid_sentence() {
+        let words = ["Polish", "polish", "Dogs"];
+        let index = idx(&words);
+        let l = Lemmatizer::new(&index);
+        let get = |w: &str, start: bool| {
+            l.resolve(&Token {
+                word: w,
+                starts_sentence: start,
+            })
+            .map(|i| words[i as usize])
+        };
+        assert_eq!(get("Polish", false), Some("Polish"));
+        assert_eq!(get("Polish", true), Some("polish"));
+        assert_eq!(get("polish", false), Some("polish"));
+        assert_eq!(get("French", false), None);
     }
 }

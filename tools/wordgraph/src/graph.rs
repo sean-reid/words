@@ -1,6 +1,6 @@
 use crate::lemma::{Lemmatizer, tokens};
 use crate::source::Entry;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A directed graph in compressed sparse rows both ways. An edge u -> v means u is used in v's definition.
 pub struct Graph {
@@ -18,6 +18,10 @@ pub struct BuildReport {
     pub tokens: usize,
     pub resolved_tokens: usize,
     pub unresolved_top: Vec<(String, usize)>,
+    /// Nodes whose name keeps a capital because a lowercase node of the same word exists.
+    pub capitalised_nodes: usize,
+    /// Those that appear in some other definition.
+    pub capitalised_used: usize,
 }
 
 impl Graph {
@@ -79,31 +83,38 @@ impl Graph {
     }
 
     pub fn build(entries: &[Entry]) -> (Graph, BuildReport) {
+        let lowercase: HashSet<&str> = entries
+            .iter()
+            .flat_map(|e| &e.headwords)
+            .map(String::as_str)
+            .filter(|h| is_headword(h) && !h.chars().any(char::is_uppercase))
+            .collect();
         let mut index: HashMap<String, u32> = HashMap::new();
         let mut words: Vec<String> = Vec::new();
         let mut texts: Vec<String> = Vec::new();
         let mut skipped = 0;
         for e in entries {
-            let usable: Vec<&String> = e
+            let usable: Vec<String> = e
                 .headwords
                 .iter()
-                .filter(|h| h.chars().all(char::is_alphabetic))
+                .filter(|h| is_headword(h))
+                .map(|h| fold_case(h, &lowercase))
                 .collect();
             skipped += e.headwords.len() - usable.len();
             let Some(primary) = usable.first() else {
                 continue;
             };
-            let id = *index.entry((*primary).clone()).or_insert_with(|| {
-                words.push((*primary).clone());
+            let id = *index.entry(primary.clone()).or_insert_with(|| {
+                words.push(primary.clone());
                 texts.push(String::new());
                 (words.len() - 1) as u32
             });
             for v in &usable[1..] {
-                index.entry((*v).clone()).or_insert(id);
+                index.entry(v.clone()).or_insert(id);
             }
             let t = &mut texts[id as usize];
             t.push_str(&e.text);
-            t.push(' ');
+            t.push('\n');
         }
         let lem = Lemmatizer::new(&index).with_usage(texts.iter().map(String::as_str));
         let mut edges = Vec::new();
@@ -122,10 +133,18 @@ impl Graph {
                         resolved += 1;
                         edges.push((u, v as u32));
                     }
-                    None => *unresolved.entry(tok).or_default() += 1,
+                    None => *unresolved.entry(tok.word.to_lowercase()).or_default() += 1,
                 }
             }
         }
+        let capitalised: Vec<usize> = (0..words.len())
+            .filter(|&u| words[u].chars().any(char::is_uppercase))
+            .collect();
+        let used: HashSet<u32> = edges.iter().map(|&(u, _)| u).collect();
+        let capitalised_used = capitalised
+            .iter()
+            .filter(|&&u| used.contains(&(u as u32)) || self_loop[u])
+            .count();
         let mut top: Vec<_> = unresolved.into_iter().collect();
         top.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         top.truncate(40);
@@ -135,8 +154,24 @@ impl Graph {
             tokens: total,
             resolved_tokens: resolved,
             unresolved_top: top,
+            capitalised_nodes: capitalised.len(),
+            capitalised_used,
         };
         (Graph::from_edges(words, edges, self_loop), report)
+    }
+}
+
+fn is_headword(h: &str) -> bool {
+    h.chars().all(char::is_alphabetic)
+}
+
+/// A capitalised headword is lowercased unless a lowercase entry for the same word exists.
+fn fold_case(h: &str, lowercase: &HashSet<&str>) -> String {
+    let lower = h.to_lowercase();
+    if lower == h || lowercase.contains(lower.as_str()) {
+        h.to_string()
+    } else {
+        lower
     }
 }
 
@@ -237,6 +272,47 @@ mod tests {
         assert!(g.out(id("dog") as usize).contains(&id("bark")));
         assert!(g.inn(id("dog") as usize).contains(&id("a")));
         assert!(g.self_loop[id("a") as usize]);
+    }
+
+    fn entry(h: &[&str], text: &str) -> Entry {
+        Entry {
+            headwords: h.iter().map(|s| s.to_string()).collect(),
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn lowercases_a_capitalised_headword_without_a_lowercase_entry() {
+        let (g, _) = Graph::build(&[entry(&["American"], "Of America."), entry(&["Bob"], "x")]);
+        assert_eq!(g.words, ["american", "bob"]);
+    }
+
+    #[test]
+    fn keeps_capitalised_and_lowercase_headwords_apart() {
+        let entries = [
+            entry(&["polish"], "To rub until shiny."),
+            entry(&["Polish"], "Of Poland."),
+            entry(&["Poland"], "A country."),
+            entry(&["country"], "A land."),
+        ];
+        let (g, _) = Graph::build(&entries);
+        assert_eq!(g.words, ["polish", "Polish", "poland", "country"]);
+    }
+
+    #[test]
+    fn a_capitalised_token_reaches_the_capitalised_node() {
+        let entries = [
+            entry(&["polish"], "To rub."),
+            entry(&["Polish"], "Of Poland."),
+            entry(&["poet"], "A writer, Polish by birth."),
+            entry(&["verse"], "Polish it. The polish of a poet."),
+        ];
+        let (g, r) = Graph::build(&entries);
+        let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+        assert_eq!(g.out(id("Polish")), [id("poet") as u32]);
+        assert_eq!(g.out(id("polish")), [id("verse") as u32]);
+        assert_eq!(r.capitalised_nodes, 1);
+        assert_eq!(r.capitalised_used, 1);
     }
 
     #[test]

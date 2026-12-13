@@ -107,7 +107,7 @@ fn scan_lines(mut reader: impl BufRead, collect_forms: bool) -> anyhow::Result<S
 }
 
 fn is_plain_word(w: &str) -> bool {
-    !w.is_empty() && w.chars().all(|c| c.is_alphabetic() && !c.is_uppercase())
+    !w.is_empty() && w.chars().all(char::is_alphabetic)
 }
 
 fn absorb(scan: &mut Scan, line: Line, collect_forms: bool) {
@@ -139,7 +139,7 @@ fn absorb(scan: &mut Scan, line: Line, collect_forms: bool) {
         }
         for g in &sense.glosses {
             text.push_str(g);
-            text.push(' ');
+            text.push('\n');
         }
     }
     if text.trim().is_empty() {
@@ -199,17 +199,15 @@ mod tests {
     #[test]
     fn skips_misspellings_and_unwanted_pos_and_headwords() {
         let s = fixture();
-        for w in [
-            "recieve",
-            "teh",
-            "paris",
-            "un",
-            "kick the bucket",
-            "ing",
-            "Paris",
-        ] {
+        for w in ["recieve", "teh", "paris", "un", "kick the bucket", "ing"] {
             assert!(text_of(&s, w).is_empty(), "{w}");
         }
+    }
+
+    #[test]
+    fn keeps_capitalised_single_word_headwords() {
+        let s = fixture();
+        assert_eq!(text_of(&s, "Paris"), ["A genus of plants.\n"]);
     }
 
     #[test]
