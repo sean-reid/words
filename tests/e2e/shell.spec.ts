@@ -1,17 +1,105 @@
 import { expect, test } from "@playwright/test";
 
-test("the shell loads", async ({ page }, info) => {
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "words" })).toBeVisible();
-  await page.screenshot({ path: info.outputPath("shell.png"), fullPage: true });
-});
-
-test("deep paths serve the shell", async ({ page }) => {
-  await page.goto("/webster-1913/word");
-  await expect(page.getByRole("heading", { name: "words" })).toBeVisible();
-});
+const DICT = "/webster-1913";
 
 test("health answers", async ({ request }) => {
   const res = await request.get("/api/health");
   expect(await res.json()).toEqual({ ok: true });
+});
+
+test("the index lists the dictionary with its numbers and a thumbnail", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  const row = page.locator(".dicts li").first();
+  await expect(row.getByRole("link")).toContainText("Webster");
+  await expect(row).toContainText("12 words");
+  await expect(row).toContainText("22 links");
+  await expect(row).toContainText("6 in the kernel");
+  const img = row.locator("img");
+  await expect
+    .poll(() => img.evaluate((i: HTMLImageElement) => i.naturalWidth))
+    .toBeGreaterThan(0);
+  await page.screenshot({ path: info.outputPath("index.png"), fullPage: true });
+});
+
+test("a dictionary opens on the summary with the mount points", async ({
+  page,
+}, info) => {
+  await page.goto(DICT);
+  await expect(page).toHaveTitle("Webster's 1913 · words");
+  await expect(page.locator("#map")).toBeVisible();
+  await expect(page.locator("#word")).toBeEmpty();
+  await expect(page.locator("#search")).toBeVisible();
+  const summary = page.locator("#summary");
+  await expect(summary.locator("section h2")).toHaveText([
+    "Size",
+    "The kernel",
+    "Grounding set",
+    "Cycles",
+    "Synonym rings",
+    "Most used",
+    "Islands",
+  ]);
+  await expect(summary.locator("section").first()).toContainText(
+    "12 words, 22 links",
+  );
+  await expect(page.locator("#legend")).toContainText("Core 3");
+  await expect(page.locator("footer")).toContainText("Public domain");
+  await expect(page.locator("#progress")).toBeEmpty();
+  await page.screenshot({ path: info.outputPath("dict.png"), fullPage: true });
+});
+
+test("touch targets are at least 44px", async ({ page }) => {
+  await page.goto(DICT);
+  await expect(page.locator("#summary")).not.toBeEmpty();
+  const boxes = page.locator("header a, header input, footer a, .toggle");
+  for (const box of await boxes.all()) {
+    expect((await box.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+});
+
+test("the function-word toggle changes Most used", async ({ page }) => {
+  await page.goto(DICT);
+  const items = page.locator("#ranks li span:first-child");
+  await expect(items.first()).toBeVisible();
+  const before = await items.allTextContents();
+  expect(before).not.toContain("of");
+  await page.getByLabel("Include function words").check();
+  await expect(items.filter({ hasText: /^of$/ })).toHaveCount(1);
+  await page.getByLabel("Include function words").uncheck();
+  expect(await items.allTextContents()).toEqual(before);
+});
+
+test("an unknown dictionary shows not found", async ({ page }) => {
+  await page.goto("/no-such-dictionary");
+  await expect(page.getByRole("heading", { name: "Not found" })).toBeVisible();
+  await expect(page).toHaveTitle("Not found · words");
+});
+
+test("links navigate in page and back and forward work", async ({ page }) => {
+  await page.goto("/");
+  await page.locator(".dicts h2 a").first().click();
+  await expect(page).toHaveURL(DICT);
+  await expect(page.locator("#summary")).toContainText("12 words");
+  await page.getByRole("link", { name: "words", exact: true }).click();
+  await expect(page).toHaveURL("/");
+  await expect(page.locator(".dicts")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(DICT);
+  await expect(page.locator("#summary")).toContainText("12 words");
+  await page.goForward();
+  await expect(page).toHaveURL("/");
+  await page.goto(`${DICT}/light`);
+  await expect(page).toHaveTitle("light · Webster's 1913 · words");
+  await expect(page.locator("#summary")).toContainText("12 words");
+});
+
+test("a failed data load shows a retry line", async ({ page }) => {
+  await page.route("**/data/latest.json", (r) => r.fulfill({ status: 503 }));
+  await page.goto(DICT);
+  await expect(page.getByRole("alert")).toContainText("Could not load");
+  await page.unroute("**/data/latest.json");
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(page.locator("#summary")).toContainText("12 words");
 });
