@@ -107,6 +107,19 @@ mod tests {
         let kept = sparsify(&g, 0, 0.5);
         assert_eq!(kept.len(), 1);
         assert!(kept[0].2 > 0.0);
+        assert!(kept.iter().all(|&(a, b, _)| a < b));
+    }
+
+    #[test]
+    fn hubs_and_isolated_words_get_no_edges() {
+        // 0 is used by every other word; 5 stands alone.
+        let g = tiny(6, &[(0, 1), (0, 2), (0, 3), (0, 4), (1, 2), (3, 4), (2, 0)]);
+        let kept = sparsify(&g, 1, 0.5);
+        assert!(!kept.is_empty());
+        assert!(
+            kept.iter()
+                .all(|&(a, b, _)| a != 0 && b != 0 && a != 5 && b != 5 && a < b)
+        );
     }
 
     #[test]

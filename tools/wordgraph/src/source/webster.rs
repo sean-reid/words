@@ -238,6 +238,14 @@ mod tests {
     }
 
     #[test]
+    fn quotations_open_after_punctuation_and_close() {
+        let e = parse("SPAN\nSpan, n.\n\nDefn: A measure (\"a hand\"), \"or so\"; still kept.\n");
+        assert!(!e[0].text.contains("hand"));
+        assert!(!e[0].text.contains("or so"));
+        assert!(e[0].text.contains("still kept"));
+    }
+
+    #[test]
     fn an_inch_mark_does_not_open_a_quotation() {
         let e = parse("SPAN\nSpan, n.\n\nDefn: A measure of 9\" or more; the reach of a hand.\n");
         assert!(e[0].text.contains("reach of a hand"));
