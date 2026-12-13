@@ -6,9 +6,9 @@ import {
   indexPage,
   loadingPage,
   notFoundPage,
-  shortName,
-  tabs,
 } from "./pages";
+import { mountPicker } from "./picker";
+import { shortName } from "./registry";
 import { type Cause, type Route, startRouter } from "./router";
 import { dataset, route as routeStore, settings } from "./state";
 import { footer, legend, ranks, rings, summary } from "./summary";
@@ -20,7 +20,8 @@ const $ = <T extends HTMLElement>(id: string) =>
 
 export function startApp(): void {
   const main = $("app")!;
-  const nav = $("tabs")!;
+  const picker = mountPicker($("picker")!, loader.thumbUrl);
+  loader.index().then(picker.setIndex, () => {});
   let shown: string | null = null;
   let shownShort = "";
   let token = 0;
@@ -77,7 +78,8 @@ export function startApp(): void {
       const index = await loader.index();
       if (mine !== token) return;
       main.innerHTML = indexPage(index, loader.thumbUrl);
-      nav.innerHTML = tabs(index, null);
+      picker.setIndex(index);
+      picker.setCurrent(null);
       focusHeading();
       for (const img of main.querySelectorAll("img")) {
         img.addEventListener("error", () => (img.style.visibility = "hidden"));
@@ -170,7 +172,8 @@ export function startApp(): void {
       const index = await loader.index();
       if (mine !== token) return;
       const d = index.dictionaries.find((x) => x.id === r.dict);
-      nav.innerHTML = tabs(index, d?.id ?? null);
+      picker.setIndex(index);
+      picker.setCurrent(d?.id ?? null);
       dataset.set(null);
       const mount = leavePage();
       if (!d) {
@@ -196,6 +199,7 @@ export function startApp(): void {
     cause = why;
     const mine = ++token;
     routeStore.set(r);
+    picker.close();
     if (r.kind === "index" || r.kind === "notfound" || r.dict !== shown) {
       window.scrollTo(0, 0);
     }
@@ -205,7 +209,7 @@ export function startApp(): void {
       shown = null;
       leavePage();
       dataset.set(null);
-      nav.innerHTML = "";
+      picker.setCurrent(null);
       main.innerHTML = notFoundPage();
       focusHeading();
     } else void showDict(r, mine);

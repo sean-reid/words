@@ -1,0 +1,83 @@
+import type { DictSummary } from "./data";
+
+export interface Language {
+  code: string;
+  native: string;
+  english: string;
+  tag?: string;
+}
+
+interface Entry {
+  lang: string;
+  name: string;
+  nameLang: string;
+  short?: string;
+}
+
+const LANGUAGES: Language[] = [
+  { code: "en", native: "English", english: "English" },
+  { code: "lzh", native: "文言", english: "Classical Chinese", tag: "zh-Hant" },
+  { code: "fr", native: "Français", english: "French" },
+  { code: "de", native: "Deutsch", english: "German" },
+  { code: "ru", native: "Русский", english: "Russian" },
+  { code: "tok", native: "Toki Pona", english: "Toki Pona" },
+];
+
+const ENTRIES: Record<string, Entry> = {
+  "webster-1913": { lang: "en", name: "Webster's 1913", nameLang: "en" },
+  wordnet: { lang: "en", name: "WordNet", nameLang: "en" },
+  "wiktionary-en": { lang: "en", name: "Wiktionary", nameLang: "en" },
+  "wiktionary-fr": { lang: "fr", name: "Wiktionnaire", nameLang: "fr" },
+  "wiktionary-de": { lang: "de", name: "Wiktionary (Deutsch)", nameLang: "de" },
+  "wiktionary-ru": { lang: "ru", name: "Викисловарь", nameLang: "ru" },
+  "toki-pona": { lang: "tok", name: "lipu Linku", nameLang: "tok" },
+  shuowen: {
+    lang: "lzh",
+    name: "Shuowen Jiezi 說文解字",
+    nameLang: "en",
+    short: "Shuowen 說文解字",
+  },
+};
+
+export interface Group<T> {
+  language: Language;
+  dicts: T[];
+}
+
+export const OTHER: Language = {
+  code: "",
+  native: "Other",
+  english: "Other",
+};
+
+export const langTag = (l: Language): string => l.tag ?? l.code;
+
+export const shortName = (d: Pick<DictSummary, "id" | "name">): string => {
+  const e = ENTRIES[d.id];
+  return e ? (e.short ?? e.name) : d.name;
+};
+
+export const displayName = (d: Pick<DictSummary, "id" | "name">): string =>
+  ENTRIES[d.id]?.name ?? d.name;
+
+// The language of the name itself, for the lang attribute; "" when unknown.
+export const nameLang = (id: string): string => ENTRIES[id]?.nameLang ?? "";
+
+// English first, then the rest by English name; unknown ids sort last under Other.
+export function groupDicts<T extends Pick<DictSummary, "id">>(
+  dicts: T[],
+): Group<T>[] {
+  const buckets = new Map<string, T[]>();
+  for (const d of dicts) {
+    const code = ENTRIES[d.id]?.lang ?? "";
+    buckets.set(code, [...(buckets.get(code) ?? []), d]);
+  }
+  const rest = LANGUAGES.slice(1).sort((a, b) =>
+    a.english.localeCompare(b.english, "en"),
+  );
+  const order = [LANGUAGES[0]!, ...rest, OTHER];
+  return order.flatMap((language) => {
+    const list = buckets.get(language.code);
+    return list ? [{ language, dicts: list }] : [];
+  });
+}
