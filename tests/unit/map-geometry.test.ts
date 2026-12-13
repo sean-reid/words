@@ -63,6 +63,42 @@ describe("ringRadii", () => {
   });
 });
 
+describe("ruleRadii small bands", () => {
+  const ring = (band: number, r: number, count: number) => {
+    const xy: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * 2 * Math.PI;
+      xy.push(q(0.5 + r * Math.cos(a)), q(0.5 + r * Math.sin(a)));
+    }
+    return { xy, band: new Array<number>(count).fill(band) };
+  };
+  const rings = (parts: ReturnType<typeof ring>[]) =>
+    ringRadii(
+      new Uint16Array(parts.flatMap((p) => p.xy)),
+      new Uint8Array(parts.flatMap((p) => p.band)),
+    );
+
+  it("gives a band under 1% of the nodes no rule of its own", () => {
+    const r = rings([ring(0, 0.2, 500), ring(3, 0.4, 500), ring(4, 0.46, 9)]);
+    const rules = ruleRadii(r);
+    expect(rules.map((x) => x.band)).toEqual([0, 3]);
+    expect(rules[1]!.r).toBeGreaterThan(0.46);
+  });
+
+  it("folds a small band between two large ones into the inner band", () => {
+    const r = rings([ring(1, 0.2, 500), ring(2, 0.3, 5), ring(3, 0.4, 500)]);
+    const rules = ruleRadii(r);
+    expect(rules.map((x) => x.band)).toEqual([1, 3]);
+    expect(rules[0]!.r).toBeGreaterThan(0.3);
+    expect(rules[0]!.r).toBeLessThan(0.4);
+  });
+
+  it("keeps a band at exactly 1%", () => {
+    const r = rings([ring(0, 0.2, 99), ring(4, 0.45, 1)]);
+    expect(ruleRadii(r).map((x) => x.band)).toEqual([0, 4]);
+  });
+});
+
 describe("picking grid", () => {
   const pts = [
     [0.1, 0.1],

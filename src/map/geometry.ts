@@ -38,15 +38,24 @@ export interface Rule {
 
 const EDGE_PAD = 0.004;
 
-// One rule per non-empty band, in the gutter between its outer edge and the next band's inner edge.
+export const MIN_BAND_SHARE = 0.01;
+
+// One rule per band holding at least 1% of the nodes; smaller bands fold into the band inside them.
 export function ruleRadii(rings: Rings): Rule[] {
-  const live: number[] = [];
-  for (let b = 0; b < BANDS; b++) if (rings.count[b]) live.push(b);
-  return live.map((b, k) => {
-    const next = live[k + 1];
-    const gap =
-      next === undefined ? EDGE_PAD * 2 : rings.inner[next]! - rings.outer[b]!;
-    return { band: b, r: rings.outer[b]! + Math.max(gap, EDGE_PAD * 2) / 2 };
+  const total = rings.count.reduce((a, c) => a + c, 0);
+  const big: number[] = [];
+  for (let b = 0; b < BANDS; b++) {
+    if (rings.count[b]! >= total * MIN_BAND_SHARE && rings.count[b])
+      big.push(b);
+  }
+  return big.map((b, k) => {
+    const next = big[k + 1] ?? BANDS;
+    let outer = rings.outer[b]!;
+    for (let m = b + 1; m < next; m++) {
+      if (rings.count[m]) outer = Math.max(outer, rings.outer[m]!);
+    }
+    const gap = next === BANDS ? 0 : rings.inner[next]! - outer;
+    return { band: b, r: outer + Math.max(gap, EDGE_PAD * 2) / 2 };
   });
 }
 
