@@ -77,17 +77,22 @@ export class Collider {
 }
 
 // How many word labels the view should carry: few when zoomed out, more as it magnifies.
-// A small map may carry every word, since the collider already drops overlaps.
+// A map of up to SMALL_MAP words may carry every word, since the collider already drops overlaps;
+// the allowance fades out linearly by FADE_END words.
+const SMALL_MAP = 400;
+const FADE_END = 1000;
+
 export function labelBudget(
   w: number,
   h: number,
   zoom: number,
-  n = Infinity,
+  n = FADE_END,
 ): number {
   const base = 22 + 28 * Math.log2(zoom);
-  return Math.round(
-    Math.min((w * h) / 14000, n <= SMALL_MAP ? Math.max(base, n) : base),
+  const fade = Math.min(
+    1,
+    Math.max(0, (FADE_END - n) / (FADE_END - SMALL_MAP)),
   );
+  const budget = base + Math.max(0, n - base) * fade;
+  return Math.round(Math.min((w * h) / 14000, budget));
 }
-
-const SMALL_MAP = 400;
