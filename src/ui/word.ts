@@ -58,7 +58,7 @@ function column(title: string, ids: number[], data: Dataset): HTMLElement {
       tail.replaceChildren(` Top ${count(LIMIT)} by PageRank shown.`);
     } else {
       more.replaceChildren("and ", numbered(count(rest)), " more");
-      tail.replaceChildren(" ", more);
+      if (more.parentNode !== tail) tail.replaceChildren(" ", more);
     }
   };
   more.addEventListener("click", () =>

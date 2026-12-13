@@ -56,3 +56,36 @@ attachPath(pathEl, {
   onPath: (ids) => (pathEl.dataset.path = ids ? ids.join(",") : ""),
 });
 route();
+
+const lists = new URLSearchParams(location.search).get("lists");
+if (lists) {
+  const [defined, helps] = lists.split(",").map(Number) as [number, number];
+  const n = Math.max(defined, helps) + 1;
+  const flags = Uint8Array.from({ length: n }, (_, i) => (i % 5 === 0 ? 8 : 0));
+  const synthetic: Dataset = {
+    dict: "demo",
+    words: {
+      n,
+      word: (i) => `w${i}`,
+      find: () => -1,
+      prefix: () => [],
+    },
+    graph: data.graph,
+    metrics: {
+      n,
+      pagerank: new Float32Array(n),
+      scc: new Uint32Array(n),
+      band: new Uint8Array(n),
+      depth: new Uint8Array(n),
+      shortestCycle: new Uint8Array(n),
+      flags,
+    },
+  };
+  const ids = (k: number) => Array.from({ length: k }, (_, i) => i + 1);
+  renderWord(el, {
+    data: synthetic,
+    id: 0,
+    nb: { defined: ids(defined), helps: ids(helps), mutual: [] },
+    hideFunctionWords: new URLSearchParams(location.search).has("hide"),
+  });
+} else route();
