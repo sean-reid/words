@@ -1,9 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
+import { mapData } from "./tests/e2e/fixtures/data-dir";
 
 const port = 8787;
+const devPort = 5174;
 
 export default defineConfig({
   testDir: "./tests/e2e",
+  globalSetup: "./tests/e2e/global-setup.ts",
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
@@ -39,10 +42,18 @@ export default defineConfig({
       },
     },
   ],
-  webServer: {
-    command: `npm run build && npx wrangler dev --port ${port} --ip 127.0.0.1`,
-    url: `http://127.0.0.1:${port}/`,
-    reuseExistingServer: !process.env.CI,
-    timeout: 180_000,
-  },
+  webServer: [
+    {
+      command: `npm run build && npx wrangler dev --port ${port} --ip 127.0.0.1`,
+      url: `http://127.0.0.1:${port}/`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 180_000,
+    },
+    {
+      command: `npx vite --port ${devPort} --strictPort --host 127.0.0.1`,
+      url: `http://127.0.0.1:${devPort}/map.html`,
+      env: { MAP_DATA: mapData },
+      reuseExistingServer: !process.env.CI,
+    },
+  ],
 });

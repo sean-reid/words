@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>map demo</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <style>
+      html,
+      body,
+      #map {
+        height: 100%;
+        margin: 0;
+      }
+      #hud {
+        position: fixed;
+        left: 8px;
+        bottom: 8px;
+        font: 12px var(--mono);
+        color: var(--ink-soft);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="map"></div>
+    <div id="hud"></div>
+    <script type="module" src="/tests/e2e/fixtures/map-demo.ts"></script>
+  </body>
+</html>
