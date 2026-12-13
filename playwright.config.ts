@@ -1,12 +1,12 @@
-import { resolve } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
+import { mapData } from "./tests/e2e/fixtures/data-dir";
 
 const port = 8787;
 const devPort = 5174;
-const mapData = resolve("node_modules/.cache/map-data");
 
 export default defineConfig({
   testDir: "./tests/e2e",
+  globalSetup: "./tests/e2e/global-setup.ts",
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
