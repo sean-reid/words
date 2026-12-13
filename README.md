@@ -15,6 +15,6 @@ npm run test:e2e   # Playwright against wrangler dev
 
 ## How it runs
 
-One Cloudflare Worker serves the built site from its static assets and answers `/api/health`. GitHub Actions deploys it when CI passes on main.
+One Cloudflare Worker serves the built site from its static assets, answers `/api/health`, and serves the graph data from R2. GitHub Actions deploys it when CI passes on main.
 
 The code is MIT; graph data derived from each dictionary carries that dictionary's licence, stated on its page.
