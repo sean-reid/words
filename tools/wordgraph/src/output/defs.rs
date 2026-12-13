@@ -202,9 +202,14 @@ mod tests {
         assert_eq!(shard_size(&huge), 1);
     }
 
+    /// Webster's displayed text leaves out the lowercase letters that open sub-senses, so a word that
+    /// is one such letter may be missing from the links. Capitals, digits and longer words never are.
+    fn is_marker_letter(w: &str) -> bool {
+        w.len() == 1 && w.bytes().all(|b| b.is_ascii_lowercase())
+    }
+
     /// Every linked node of a word is one of its in-neighbours that is not a function word, and every
-    /// such in-neighbour is linked at least once. With `letters_hidden`, single-letter words are not
-    /// required: Webster's sub-sense letters (a), (b) are left out of the display.
+    /// such in-neighbour is linked at least once. With `letters_hidden`, the marker letters are not required.
     fn assert_links_are_the_edges(
         entries: &[Entry],
         forms: &Forms,
@@ -220,7 +225,7 @@ mod tests {
                 .iter()
                 .flat_map(|s| &s.links)
                 .map(|l| l.node)
-                .filter(|&u| !(letters_hidden && g.words[u as usize].len() == 1))
+                .filter(|&u| !(letters_hidden && is_marker_letter(&g.words[u as usize])))
                 .collect();
             let want: BTreeSet<u32> = g
                 .inn(v)
@@ -228,7 +233,7 @@ mod tests {
                 .copied()
                 .filter(|&u| {
                     let w = &g.words[u as usize];
-                    !stop[u as usize] && !(letters_hidden && w.len() == 1)
+                    !stop[u as usize] && !(letters_hidden && is_marker_letter(w))
                 })
                 .collect();
             assert_eq!(got, want, "{}", g.words[v]);
