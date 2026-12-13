@@ -1,8 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { gzipSync } from "node:zlib";
 
 const BUCKET = "words";
 const ATTEMPTS = 3;
@@ -30,9 +32,12 @@ function checkVersion(version) {
   if (!VERSION.test(version)) throw new Error(`bad version ${version}`);
 }
 
-export async function wranglerPut(key, file, type, opts) {
+const gzipped = (name) => name.endsWith(".bin");
+
+export async function wranglerPut(key, file, type, opts, encoding) {
   const args = ["wrangler", "r2", "object", "put", `${BUCKET}/${key}`];
   args.push("--file", file, "--content-type", type, "--force");
+  if (encoding) args.push("--content-encoding", encoding);
   args.push(opts.local ? "--local" : "--remote");
   if (opts.persist) args.push("--persist-to", opts.persist);
   for (let attempt = 1; ; attempt++) {
@@ -83,10 +88,28 @@ export async function publishDict(
     path: metaPath,
     size: readFileSync(metaPath).length,
   });
-  for (const u of uploads) {
-    const key = `${version}/${id}/${u.name}`;
-    console.log(`uploading ${key} (${u.size} bytes)`);
-    await put(key, u.path, typeOf(u.name), opts);
+  const scratch = mkdtempSync(join(tmpdir(), "publish-"));
+  try {
+    for (const u of uploads) {
+      const key = `${version}/${id}/${u.name}`;
+      let { path, size } = u;
+      let encoding;
+      if (gzipped(u.name)) {
+        const packed = gzipSync(readFileSync(path), { level: 9 });
+        if (packed.length < size) {
+          path = join(scratch, u.name);
+          writeFileSync(path, packed);
+          size = packed.length;
+          encoding = "gzip";
+        }
+      }
+      console.log(
+        `uploading ${key} (${size} bytes${encoding ? `, ${encoding}` : ""})`,
+      );
+      await put(key, path, typeOf(u.name), opts, encoding);
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
   }
 }
 

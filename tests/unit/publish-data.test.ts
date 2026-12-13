@@ -1,7 +1,14 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error plain script without types
 import { publishDict, publishLatest } from "../../scripts/publish-data.mjs";
@@ -49,6 +56,50 @@ describe("publishDict", () => {
     ]);
     expect(put.mock.calls[0]?.[2]).toBe("application/octet-stream");
     expect(put.mock.calls[1]?.[2]).toBe("application/json");
+  });
+
+  it("gzips a compressible .bin and passes the encoding to put", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "publish-"));
+    const raw = Buffer.alloc(4096, 7);
+    writeFileSync(join(dir, "graph.bin"), raw);
+    writeFileSync(
+      join(dir, "meta.json"),
+      JSON.stringify({
+        id: "demo",
+        files: [{ file: "graph.bin", bytes: raw.length, sha256: sha(raw) }],
+      }),
+    );
+    const seen: { key: string; body: Buffer; encoding?: string }[] = [];
+    const put = vi.fn(async (key, file, _type, _opts, encoding) => {
+      seen.push({ key, body: readFileSync(file), encoding });
+    });
+    await publishDict(dir, "demo", VERSION, {}, put);
+    const [bin, meta] = seen;
+    expect(bin?.encoding).toBe("gzip");
+    expect(bin!.body.length).toBeLessThan(raw.length);
+    expect(sha(gunzipSync(bin!.body))).toBe(sha(raw));
+    expect(meta?.key).toBe(`${VERSION}/demo/meta.json`);
+    expect(meta?.encoding).toBeUndefined();
+    expect(existsSync(put.mock.calls[0]?.[1])).toBe(false);
+  });
+
+  it("uploads a .bin as is when gzip does not shrink it", async () => {
+    const seen: { body: Buffer; encoding?: string }[] = [];
+    const put = vi.fn(async (_key, file, _type, _opts, encoding) => {
+      seen.push({ body: readFileSync(file), encoding });
+    });
+    await publishDict(fixture(), "demo", VERSION, {}, put);
+    expect(seen[0]?.encoding).toBeUndefined();
+    expect(seen[0]?.body.toString()).toBe("graph bytes");
+  });
+
+  it("still checks the sha256 of the decoded bytes before compressing", async () => {
+    const dir = fixture({}, { sha256: "0".repeat(64) });
+    const put = vi.fn();
+    await expect(publishDict(dir, "demo", VERSION, {}, put)).rejects.toThrow(
+      /sha256/,
+    );
+    expect(put).not.toHaveBeenCalled();
   });
 
   it("uploads an svg as image/svg+xml", async () => {
