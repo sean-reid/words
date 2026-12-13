@@ -21,7 +21,7 @@ const $ = <T extends HTMLElement>(id: string) =>
 export function startApp(): void {
   const main = $("app")!;
   const picker = mountPicker($("picker")!, loader.thumbUrl);
-  loader.index().then(picker.setIndex, () => {});
+  loader.index().then(picker.setIndex, picker.fail);
   let shown: string | null = null;
   let shownShort = "";
   let token = 0;
@@ -39,6 +39,11 @@ export function startApp(): void {
     if (reason !== null) search.value = "";
   };
   lockSearch("Open a dictionary to search");
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && search.getAttribute("aria-expanded") !== "true") {
+      search.blur();
+    }
+  });
 
   const title = (...parts: string[]) =>
     (document.title = [...parts, "words"].join(" · "));

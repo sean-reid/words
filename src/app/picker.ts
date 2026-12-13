@@ -11,6 +11,8 @@ import {
   shortName,
 } from "./registry";
 
+const SHEET = "(max-width: 600px)";
+
 const HAN = /^[㐀-鿿豈-﫿]+$/;
 
 const withLang = (text: string, lang: string): string =>
@@ -28,7 +30,9 @@ export const nameHtml = (text: string, lang: string): string =>
 function heading(l: Language): string {
   if (l === OTHER) return esc(l.native);
   const native = `<span lang="${langTag(l)}">${esc(l.native)}</span>`;
-  return l.native === l.english ? native : `${native} ${esc(l.english)}`;
+  return l.native === l.english
+    ? native
+    : `${native}<span class="pen"> · ${esc(l.english)}</span>`;
 }
 
 function entry(
@@ -61,6 +65,7 @@ export function panelHtml(
 export interface Picker {
   setIndex(index: Index): void;
   setCurrent(id: string | null): void;
+  fail(): void;
   close(): void;
 }
 
@@ -74,6 +79,7 @@ export function mountPicker(
   let index: Index | null = null;
   let current: string | null = null;
   let loaded = false;
+  let locked: string | null = null;
 
   const open = () => {
     if (index === null) return;
@@ -86,11 +92,19 @@ export function mountPicker(
     }
     panel.hidden = false;
     button.setAttribute("aria-expanded", "true");
+    if (locked === null && matchMedia(SHEET).matches) {
+      locked = document.documentElement.style.overflow;
+      document.documentElement.style.overflow = "hidden";
+    }
   };
 
   const close = () => {
     panel.hidden = true;
     button.setAttribute("aria-expanded", "false");
+    if (locked !== null) {
+      document.documentElement.style.overflow = locked;
+      locked = null;
+    }
   };
 
   const render = () => {
@@ -109,9 +123,13 @@ export function mountPicker(
 
   button.addEventListener("click", () => (panel.hidden ? open() : close()));
   panel.addEventListener("click", (e) => {
-    if ((e.target as Element).closest("a")) close();
+    const link = (e.target as Element).closest("a");
+    if (!link || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const here = link.hasAttribute("aria-current");
+    close();
+    if (here && e.detail === 0) button.focus();
   });
-  root.addEventListener("keydown", (e) => {
+  document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || panel.hidden) return;
     close();
     button.focus();
@@ -129,6 +147,7 @@ export function mountPicker(
       if (next === index) return;
       index = next;
       button.disabled = false;
+      button.removeAttribute("title");
       render();
       paint();
     },
@@ -137,6 +156,10 @@ export function mountPicker(
       current = id;
       render();
       paint();
+    },
+    fail() {
+      button.disabled = true;
+      button.title = "Could not load the dictionaries";
     },
     close,
   };
