@@ -12,6 +12,6 @@ export function requestRareHan(text: string): void {
     const m = !asked.has(i) && face.exec(text);
     if (!m) return;
     asked.add(i);
-    document.fonts.load('12px "Words Han"', m[0]).catch(() => asked.delete(i));
+    void document.fonts.load('12px "Words Han"', m[0]).catch(() => {});
   });
 }
