@@ -5,7 +5,10 @@ import { join } from "node:path";
 
 const PORT = process.env.PORT ?? "8787";
 const VERSION = "2026-01-01.1";
-const ID = "webster-1913";
+const SOURCES = [
+  ["webster-1913", "tools/wordgraph/tests/fixtures/webster-mini.txt"],
+  ["shuowen", "tools/wordgraph/tests/fixtures/shuowen-mini.tar.gz"],
+];
 const BIN = "tools/wordgraph/target/release/wordgraph";
 
 function run(cmd, args) {
@@ -25,14 +28,13 @@ function seed() {
   }
   const out = mkdtempSync(join(tmpdir(), "words-e2e-"));
   try {
-    run(BIN, [
-      ID,
-      "tools/wordgraph/tests/fixtures/webster-mini.txt",
-      join(out, ID),
-    ]);
     const publish = "scripts/publish-data.mjs";
-    run("node", [publish, "dict", join(out, ID), ID, VERSION, "--local"]);
-    run("node", [publish, "latest", VERSION, out, ID, "--local"]);
+    for (const [id, source] of SOURCES) {
+      run(BIN, [id, source, join(out, id)]);
+      run("node", [publish, "dict", join(out, id), id, VERSION, "--local"]);
+    }
+    const ids = SOURCES.map(([id]) => id);
+    run("node", [publish, "latest", VERSION, out, ...ids, "--local"]);
   } finally {
     rmSync(out, { recursive: true, force: true });
   }

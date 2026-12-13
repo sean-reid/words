@@ -105,8 +105,11 @@ const SOURCE_NAMES: Record<string, string> = {
   wordnet: "Princeton WordNet",
   "wiktionary-en": "English Wiktionary",
   "toki-pona": "lipu Linku",
+  shuowen: "shuowen.org",
 };
 const LICENCE_LINKS: Record<string, string> = {
+  "Apache-2.0 (text public domain)":
+    "https://www.apache.org/licenses/LICENSE-2.0",
   "CC BY-SA 4.0": "https://creativecommons.org/licenses/by-sa/4.0/",
   "WordNet 3.1 licence":
     "https://wordnet.princeton.edu/license-and-commercial-use",
