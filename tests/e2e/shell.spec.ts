@@ -20,6 +20,13 @@ test("the icons are served as images, not the app page", async ({
     const res = await request.get(href);
     expect(res.status(), href).toBe(200);
     expect(res.headers()["content-type"], href).toMatch(/^image\//);
+    const body = await res.body();
+    const magic = href.endsWith(".ico")
+      ? "00000100"
+      : href.endsWith(".png")
+        ? "89504e47"
+        : "3c737667";
+    expect(body.subarray(0, 4).toString("hex"), href).toBe(magic);
   }
 });
 
