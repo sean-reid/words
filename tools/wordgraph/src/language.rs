@@ -4,7 +4,9 @@ use std::collections::HashSet;
 /// `tokenizer` splits definition text into words; `cased` says whether capitalisation carries meaning
 /// (it is off for scripts without case); `tables` lists the lemma tables applied on top of a source's
 /// own (form, base) pairs, and an empty list means identity; `function_words` is a file of one word per
-/// line (blank lines and lines starting with `#` are skipped) naming the words flagged as grammatical.
+/// line (blank lines and lines starting with `#` are skipped) naming the words flagged as grammatical;
+/// `elisions` lists prefixes the Words tokenizer drops when a word is elided into the next one, so
+/// `l'homme` reads as `homme` (matched before an apostrophe, straight or curly, in any case).
 /// A new language is a `Language` constant, a data file of function words, and an `Info` entry.
 pub struct Language {
     pub code: &'static str,
@@ -12,6 +14,7 @@ pub struct Language {
     pub cased: bool,
     pub tables: &'static [Table],
     pub function_words: &'static str,
+    pub elisions: &'static [&'static str],
 }
 
 pub enum Tokenizer {
@@ -37,6 +40,7 @@ pub const ENGLISH: Language = Language {
     cased: true,
     tables: &[Table::WordnetExceptions, Table::EnglishRules],
     function_words: include_str!("../data/english/function-words.txt"),
+    elisions: &[],
 };
 
 pub const TOKI_PONA: Language = Language {
@@ -45,6 +49,7 @@ pub const TOKI_PONA: Language = Language {
     cased: false,
     tables: &[],
     function_words: include_str!("../data/toki-pona/function-words.txt"),
+    elisions: &[],
 };
 
 pub const SHUOWEN: Language = Language {
@@ -53,6 +58,36 @@ pub const SHUOWEN: Language = Language {
     cased: false,
     tables: &[],
     function_words: include_str!("../data/shuowen/function-words.txt"),
+    elisions: &[],
+};
+
+pub const FRENCH: Language = Language {
+    code: "fr",
+    tokenizer: Tokenizer::Words,
+    cased: true,
+    tables: &[],
+    function_words: include_str!("../data/french/function-words.txt"),
+    elisions: &[
+        "l", "d", "qu", "j", "n", "s", "c", "m", "t", "jusqu", "lorsqu", "puisqu",
+    ],
+};
+
+pub const GERMAN: Language = Language {
+    code: "de",
+    tokenizer: Tokenizer::Words,
+    cased: true,
+    tables: &[],
+    function_words: include_str!("../data/german/function-words.txt"),
+    elisions: &[],
+};
+
+pub const RUSSIAN: Language = Language {
+    code: "ru",
+    tokenizer: Tokenizer::Words,
+    cased: true,
+    tables: &[],
+    function_words: include_str!("../data/russian/function-words.txt"),
+    elisions: &[],
 };
 
 impl Language {
@@ -98,5 +133,16 @@ mod tests {
         assert_eq!(set.len(), 21);
         assert!(set.iter().all(|w| w.chars().count() == 1));
         assert!(set.contains("也") && !set.contains("水"));
+    }
+
+    #[test]
+    fn native_function_words_cover_articles_and_prepositions() {
+        let fr = FRENCH.function_word_set();
+        assert!(fr.contains("le") && fr.contains("dans") && !fr.contains("maison"));
+        let de = GERMAN.function_word_set();
+        assert!(de.contains("der") && de.contains("mit") && !de.contains("haus"));
+        let ru = RUSSIAN.function_word_set();
+        assert!(ru.contains("для") && ru.contains("что") && !ru.contains("дом"));
+        assert!(!fr.iter().chain(&de).chain(&ru).any(|w| w.starts_with('#')));
     }
 }

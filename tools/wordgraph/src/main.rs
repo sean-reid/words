@@ -28,7 +28,10 @@ fn main() -> anyhow::Result<()> {
     let (entries, forms) = match info.id {
         "webster-1913" => (source::webster::parse(input)?, Vec::new()),
         "wordnet" => (source::wordnet::parse(input)?, Vec::new()),
-        "wiktionary-en" => source::wiktionary::parse(input)?,
+        "wiktionary-en" => source::wiktionary::parse(input, info.lang, false)?,
+        "wiktionary-fr" | "wiktionary-de" | "wiktionary-ru" => {
+            source::wiktionary::parse(input, info.lang, true)?
+        }
         "toki-pona" => (source::toki_pona::parse(input)?, Vec::new()),
         "shuowen" => {
             let s = source::shuowen::parse(input)?;
