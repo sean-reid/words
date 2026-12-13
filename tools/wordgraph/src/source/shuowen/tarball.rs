@@ -6,7 +6,7 @@ const MAX_ENTRY: u64 = 16 << 20;
 
 /// Calls `visit` with the path and contents of each regular file in a tar stream whose path satisfies `want`.
 /// Pax global headers are skipped; per-entry pax headers and GNU long names, which rename the next entry,
-/// are an error, as is any wanted entry over 16 MiB or a stream that ends early.
+/// are an error, as is any wanted entry over 16 MiB or a stream that ends before its zero block.
 pub fn each_file(
     mut r: impl Read,
     want: impl Fn(&str) -> bool,
@@ -14,7 +14,10 @@ pub fn each_file(
 ) -> Result<()> {
     let mut header = [0u8; BLOCK];
     loop {
-        if !read_block(&mut r, &mut header)? || header.iter().all(|&b| b == 0) {
+        if !read_block(&mut r, &mut header)? {
+            bail!("tar stream ends without an end-of-archive block");
+        }
+        if header.iter().all(|&b| b == 0) {
             return Ok(());
         }
         let size = octal(&header[124..136])?;
@@ -90,11 +93,19 @@ mod tests {
         h
     }
 
-    fn file(name: &str, body: &[u8]) -> Vec<u8> {
-        let mut out = header(name, &format!("{:o}", body.len()), b'0');
+    fn entry(name: &str, kind: u8, body: &[u8]) -> Vec<u8> {
+        let mut out = header(name, &format!("{:o}", body.len()), kind);
         out.extend_from_slice(body);
         out.resize(out.len().next_multiple_of(BLOCK), 0);
         out
+    }
+
+    fn file(name: &str, body: &[u8]) -> Vec<u8> {
+        entry(name, b'0', body)
+    }
+
+    fn end() -> Vec<u8> {
+        vec![0u8; 2 * BLOCK]
     }
 
     fn collect(tar: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
@@ -112,11 +123,11 @@ mod tests {
 
     #[test]
     fn reads_wanted_files_and_skips_the_rest() {
-        let mut tar = file("a/data/1.json", b"{}");
+        let mut tar = entry("pax_global_header", b'g', b"52 comment=0123456789\n");
+        tar.extend(file("a/data/1.json", b"{}"));
         tar.extend(file("a/README.md", b"text"));
-        tar.extend(header("g", "0", b'g'));
         tar.extend(file("a/data/2.json", &[b'x'; 700]));
-        tar.extend(vec![0u8; 2 * BLOCK]);
+        tar.extend(end());
         let got = collect(&tar).unwrap();
         let names: Vec<_> = got.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["a/data/1.json", "a/data/2.json"]);
@@ -124,9 +135,14 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_archive_has_no_files() {
-        assert!(collect(&[]).unwrap().is_empty());
-        assert!(collect(&vec![0u8; 2 * BLOCK]).unwrap().is_empty());
+    fn an_archive_of_only_the_end_marker_has_no_files() {
+        assert!(collect(&end()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_stream_without_the_end_marker_is_an_error() {
+        assert!(collect(&[]).is_err());
+        assert!(collect(&file("a/data/1.json", b"{}")).is_err());
     }
 
     #[test]

@@ -12,8 +12,7 @@ use std::path::Path;
 
 pub struct Shuowen {
     pub entries: Vec<Entry>,
-    /// For each entry, the characters its formulae name, kept out of the definition text. Nothing
-    /// writes these to the output yet.
+    /// For each entry, the characters its formulae name, kept out of the definition text.
     pub structure: Vec<Vec<Reference>>,
 }
 
