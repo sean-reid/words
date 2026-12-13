@@ -101,7 +101,7 @@ export function attachSearch(
   };
   const onCompositionEnd = () => open();
   const onKey = (e: KeyboardEvent) => {
-    if (e.isComposing) return;
+    if (e.isComposing || e.keyCode === 229) return;
     const isOpen = !list.hidden;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (!isOpen) open();
