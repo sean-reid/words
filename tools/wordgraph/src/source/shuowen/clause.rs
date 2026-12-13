@@ -86,6 +86,7 @@ enum Kind {
     Component,
     Phonetic,
     Form,
+    Omission,
 }
 
 /// The lone character of an "X，古文Y" pair, where X labels the variant that follows.
@@ -103,16 +104,21 @@ fn classify(clause: &str, seen_structure: bool, later_sentence: bool) -> Option<
     let lead = strip_any(core, &LEADS);
     if starts_any(core, &READING) {
         Some(Kind::Reading)
-    } else if is_series(b) {
+    } else if b.starts_with('凡') && b.contains("之屬") {
         Some(Kind::Series)
     } else if is_variant(lead) {
         Some(Kind::Variant)
-    } else if starts_any(lead, &["从", "從"])
-        && (!b.ends_with('也') || later_sentence && b.starts_with(['从', '從']))
+    } else if (starts_any(lead, &["从", "從"])
+        && (!b.ends_with('也') || later_sentence && b.starts_with(['从', '從'])))
+        || ends_in_all_follow(b)
     {
         Some(Kind::Component)
-    } else if seen_structure && is_phonetic(b) {
+    } else if (seen_structure && is_phonetic(b))
+        || (is_phonetic(core) && (core.ends_with("省聲") || core.ends_with("亦聲")))
+    {
         Some(Kind::Phonetic)
+    } else if seen_structure && omitted(b).is_some() {
+        Some(Kind::Omission)
     } else if is_form(lead) {
         Some(Kind::Form)
     } else {
@@ -128,15 +134,12 @@ fn strip_any<'a>(s: &'a str, pats: &[&str]) -> &'a str {
     pats.iter().find_map(|p| s.strip_prefix(p)).unwrap_or(s)
 }
 
-/// 凡X之屬皆从X, or a clause that ends in 皆从X.
-fn is_series(b: &str) -> bool {
-    if b.starts_with('凡') && b.contains("之屬") {
-        return true;
-    }
+/// X、Y皆从Z: a list of characters that share a component, with at most two characters after 皆从.
+fn ends_in_all_follow(b: &str) -> bool {
     ["皆从", "皆從"]
         .iter()
         .filter_map(|p| b.rfind(p).map(|i| &b[i + p.len()..]))
-        .any(|tail| tail.chars().count() <= 2)
+        .any(|tail| (1..=2).contains(&tail.chars().count()))
 }
 
 /// 古文X, 籒文X, 小篆X, X或从Y, X或爲Y: the formula opens the clause, after at most one character.
@@ -148,23 +151,36 @@ fn is_variant(lead: &str) -> bool {
             .any(|t| starts_any(t, &["或从", "或從", "或爲", "或作"]))
 }
 
-/// 象X之形 and 象形, or X象Y with a one-character subject and no closing 也.
+/// 象形, 象X之形 and the other descriptions that open with 象, apart from a bare 象也, which glosses
+/// a word; or X象Y with a one-character subject and no closing 也.
 fn is_form(lead: &str) -> bool {
-    if lead.starts_with('象') {
-        return true;
+    if let Some(tail) = lead.strip_prefix('象') {
+        return !tail.strip_suffix('也').unwrap_or(tail).is_empty();
     }
     let mut chars = lead.chars();
     chars.next().is_some() && chars.next() == Some('象') && !lead.ends_with('也')
 }
 
-/// X聲, X亦聲, X省聲 or X、Y皆聲, with at most two characters named.
+/// The character abbreviated in "X省" or "故从X省", a clause that follows another formula.
+fn omitted(b: &str) -> Option<char> {
+    let b = b.strip_prefix('故').unwrap_or(b);
+    let b = b.strip_prefix(['从', '從']).unwrap_or(b);
+    let mut chars = b.strip_suffix('省')?.chars();
+    let ch = chars.next().filter(|c| c.is_alphabetic())?;
+    chars.next().is_none().then_some(ch)
+}
+
+/// X聲, X亦聲 or X省聲 with one character named, or X、Y皆聲.
 fn is_phonetic(bare: &str) -> bool {
     let Some(rest) = bare.strip_suffix('聲') else {
         return false;
     };
-    let rest = rest.strip_suffix(['亦', '省', '皆']).unwrap_or(rest);
-    let named = rest.chars().filter(|c| c.is_alphabetic()).count();
-    (1..=2).contains(&named) && rest.chars().all(|c| c.is_alphabetic() || c == '、')
+    let named = |t: &str| t.chars().filter(|c| c.is_alphabetic()).count();
+    if let Some(list) = rest.strip_suffix('皆') {
+        return named(list) == 2 && list.contains('、');
+    }
+    let rest = rest.strip_suffix(['亦', '省']).unwrap_or(rest);
+    named(rest) == 1 && rest.chars().all(char::is_alphabetic)
 }
 
 impl Kind {
@@ -206,9 +222,14 @@ impl Kind {
                 }
             }
             Kind::Phonetic => {
-                let (comps, phonetic) = component_segment(&bare);
+                let (comps, phonetic) = component_segment(strip_any(bare.trim(), &ALTERNATIVE));
                 comps.into_iter().for_each(|ch| push(ch, Role::Component));
                 phonetic.into_iter().for_each(|ch| push(ch, Role::Phonetic));
+            }
+            Kind::Omission => {
+                omitted(bare.trim())
+                    .into_iter()
+                    .for_each(|ch| push(ch, Role::Component));
             }
             Kind::Form => {
                 let skip = ['象', '形', '之', '其', '亦', '皆'];
@@ -427,7 +448,7 @@ mod tests {
         assert_eq!(roles(&split("象人立形。"), Role::Form), "人立");
         assert_eq!(roles(&split("巛象髪。"), Role::Form), "巛髪");
         assert_eq!(roles(&split("籒文蓐从茻。"), Role::Variant), "蓐茻");
-        assert_eq!(roles(&split("敗、賊皆从貝。"), Role::Component), "");
+        assert_eq!(roles(&split("敗、賊皆从貝。"), Role::Component), "貝");
         assert!(split("敗、賊皆从貝。").gloss.is_empty());
         assert!(split("从老省，易省聲。").gloss.is_empty());
     }
@@ -450,5 +471,58 @@ mod tests {
         let s = split("水也。从水\u{201C}巨聲。");
         assert_eq!(roles(&s, Role::Component), "水");
         assert_eq!(roles(&s, Role::Phonetic), "巨");
+    }
+
+    fn survives(text: &str) {
+        let s = split(&format!("{text}。"));
+        assert_eq!(s.gloss, text, "{text}");
+        assert!(s.refs.is_empty(), "{text}");
+    }
+
+    #[test]
+    fn marks_inside_a_gloss_are_not_formulae() {
+        survives("以讀若之法注之");
+        survives("木名，似桃之屬也");
+        survives("諸侯皆从天子而朝");
+        survives("其說或爲異");
+        survives("有古文之體");
+        survives("以篆文為準");
+        survives("象也");
+    }
+
+    #[test]
+    fn a_long_gloss_ending_in_a_sound_word_is_not_a_phonetic() {
+        let s = split("从口，鳥鳴聲。");
+        assert_eq!(s.gloss, "鳥鳴聲");
+        assert_eq!(roles(&s, Role::Phonetic), "");
+    }
+
+    #[test]
+    fn a_description_of_form_after_a_formula_is_structural() {
+        let s = split("从金。象角。");
+        assert!(s.gloss.is_empty());
+        assert_eq!(roles(&s, Role::Form), "角");
+        assert_eq!(roles(&split("象踞。"), Role::Form), "踞");
+        assert_eq!(
+            roles(&split("象人兩脛後有致之者。"), Role::Form),
+            "人兩脛後有致者"
+        );
+    }
+
+    #[test]
+    fn an_abbreviation_after_a_formula_is_structural_and_commentary_is_not() {
+        let s = split("从牛，冬省。");
+        assert!(s.gloss.is_empty());
+        assert_eq!(roles(&s, Role::Component), "牛冬");
+        survives("目有察省");
+        let quoted = "李陽冰曰：\u{201C}自非聲，从劓省。\u{201D}";
+        assert_eq!(split(quoted).gloss, quoted);
+    }
+
+    #[test]
+    fn an_alternative_phonetic_is_told_from_a_sound_gloss() {
+        let s = split("鳴也。从口，X聲。一曰焚省聲。一曰虎聲。");
+        assert_eq!(s.gloss, "鳴也。一曰虎聲");
+        assert_eq!(roles(&s, Role::Phonetic), "X焚");
     }
 }
