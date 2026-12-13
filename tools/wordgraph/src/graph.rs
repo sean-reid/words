@@ -129,6 +129,7 @@ impl Graph {
         let mut texts: Vec<String> = Vec::new();
         let mut parts: Vec<Vec<Sense>> = Vec::new();
         let mut hidden: Vec<Vec<std::ops::Range<usize>>> = Vec::new();
+        let mut unlinked: Vec<Vec<std::ops::Range<usize>>> = Vec::new();
         let mut skipped = 0;
         for e in entries {
             let usable: Vec<String> = e
@@ -146,6 +147,7 @@ impl Graph {
                 texts.push(String::new());
                 parts.push(Vec::new());
                 hidden.push(Vec::new());
+                unlinked.push(Vec::new());
                 (words.len() - 1) as u32
             });
             for v in &usable[1..] {
@@ -159,6 +161,7 @@ impl Graph {
                 label: s.label,
             }));
             hidden[id as usize].extend(e.hidden.iter().map(|r| base + r.start..base + r.end));
+            unlinked[id as usize].extend(e.unlinked.iter().map(|r| base + r.start..base + r.end));
             t.push_str(&e.text);
             t.push('\n');
         }
@@ -179,7 +182,15 @@ impl Graph {
         let (mut total, mut resolved) = (0, 0);
         for (v, text) in texts.iter().enumerate() {
             let mut hits = Vec::new();
+            let skip = &unlinked[v];
+            let mut next = 0;
             for tok in lem.tokens(text) {
+                while skip.get(next).is_some_and(|r| r.end <= tok.span.0) {
+                    next += 1;
+                }
+                if skip.get(next).is_some_and(|r| r.start <= tok.span.0) {
+                    continue;
+                }
                 total += 1;
                 match lem.resolve(&tok) {
                     Some(u) if u as usize == v => {

@@ -24,12 +24,13 @@ fn parse_text(text: &str) -> Vec<Entry> {
         .windows(2)
         .map(|w| {
             let headwords = split_headwords(lines[w[0]]);
-            let (text, senses, hidden) = definition_text(&lines[w[0] + 1..w[1]]);
+            let (text, senses, hidden, unlinked) = definition_text(&lines[w[0] + 1..w[1]]);
             Entry {
                 headwords,
                 text,
                 senses,
                 hidden,
+                unlinked,
             }
         })
         .collect()
@@ -103,8 +104,13 @@ const MARK: char = '\u{1}';
 /// Brackets a sub-sense letter such as the a of "(a)", which the display leaves out.
 const LETTER: char = '\u{2}';
 
+/// Marks the end of a quotation, which the text after it may credit to a source.
+const QUOTE_END: char = '\u{3}';
+
+type Parsed = (String, Vec<Sense>, Vec<Range<usize>>, Vec<Range<usize>>);
+
 /// The cleaned definition and its senses, one per kept paragraph, without their list numbers.
-fn definition_text(lines: &[&str]) -> (String, Vec<Sense>, Vec<Range<usize>>) {
+fn definition_text(lines: &[&str]) -> Parsed {
     let paras = paragraphs(lines);
     let mut out = String::new();
     for p in paras.iter().skip(1) {
@@ -149,14 +155,16 @@ fn definition_text(lines: &[&str]) -> (String, Vec<Sense>, Vec<Range<usize>>) {
     split_senses(&clean(&out))
 }
 
-fn split_senses(marked: &str) -> (String, Vec<Sense>, Vec<Range<usize>>) {
+fn split_senses(marked: &str) -> Parsed {
     let mut text = String::with_capacity(marked.len());
     let mut starts = Vec::new();
+    let mut quotes = Vec::new();
     let mut hidden = Vec::new();
     let mut open = 0;
     for c in marked.chars() {
         match c {
             MARK => starts.push(text.len()),
+            QUOTE_END => quotes.push(text.len()),
             LETTER if open == 0 => open = text.len() + 1,
             LETTER => {
                 hidden.push(open - 1..text.len());
@@ -189,7 +197,101 @@ fn split_senses(marked: &str) -> (String, Vec<Sense>, Vec<Range<usize>>) {
     for (i, s) in senses.iter_mut().enumerate() {
         s.label = i < last && is_field_label(&text[s.range.clone()]);
     }
-    (text, senses, hidden)
+    let unlinked = unlinked_runs(&text, &quotes);
+    (text, senses, hidden, unlinked)
+}
+
+/// The runs of `text` that abbreviate or credit a source and so name no word: a word closed by a
+/// full stop that a lowercase word, a digit or an ampersand follows ("3d pers. sing. pres."), and
+/// the capitalised name after a quotation ("Beau. & Fl.", "Sir W. Scott.").
+fn unlinked_runs(text: &str, quotes: &[usize]) -> Vec<Range<usize>> {
+    let tokens: Vec<Range<usize>> = text
+        .char_indices()
+        .filter(|&(i, c)| c.is_alphabetic() && !text[..i].ends_with(char::is_alphabetic))
+        .map(|(i, _)| {
+            i..i + text[i..]
+                .find(|c: char| !c.is_alphabetic())
+                .unwrap_or(text.len() - i)
+        })
+        .collect();
+    let mut runs: Vec<Range<usize>> = Vec::new();
+    let mut next = 0;
+    for (i, t) in tokens.iter().enumerate() {
+        if i < next {
+            continue;
+        }
+        let after_quote = quotes.iter().any(|&q| {
+            q <= t.start
+                && text[q..t.start].trim().is_empty()
+                && i.checked_sub(1).is_none_or(|p| tokens[p].end <= q)
+        });
+        let longest = if after_quote {
+            5
+        } else if closes_sentence(text, t.start) {
+            1
+        } else {
+            0
+        };
+        if let Some(n) = credit(text, &tokens[i..], longest) {
+            runs.push(t.start..tokens[i + n - 1].end);
+            next = i + n;
+            continue;
+        }
+        let after = text[t.end..].strip_prefix('.').map(str::trim_start);
+        let lone = t.len() == 1 && !matches!(&text[t.clone()], "a" | "i" | "I" | "A");
+        if after.is_some_and(|a| {
+            lone || a
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_lowercase() || c == '&')
+        }) {
+            runs.push(t.clone());
+        }
+    }
+    runs
+}
+
+/// Whether the text before `at` ends a sentence: a full stop after a word of three letters or more,
+/// not after a sense number or an abbreviation.
+fn closes_sentence(text: &str, at: usize) -> bool {
+    text[..at]
+        .trim_end()
+        .strip_suffix('.')
+        .is_some_and(|before| {
+            before
+                .chars()
+                .rev()
+                .take_while(|c| c.is_alphabetic())
+                .count()
+                >= 3
+        })
+}
+
+/// How many of `tokens` (at most `longest`) form the source credited after a quotation: capitalised names, linked by
+/// spaces, full stops and ampersands, up to a full stop that closes a name of three letters or more.
+fn credit(text: &str, tokens: &[Range<usize>], longest: usize) -> Option<usize> {
+    for (n, t) in tokens.iter().take(longest).enumerate() {
+        if !text[t.clone()].starts_with(char::is_uppercase) {
+            return None;
+        }
+        if n > 0
+            && !text[tokens[n - 1].end..t.start]
+                .chars()
+                .all(|c| matches!(c, ' ' | '.' | '&'))
+        {
+            return None;
+        }
+        let tail = text[t.end..].trim_start_matches(' ');
+        let closed = match tail.strip_prefix('.') {
+            Some(rest) => !rest.trim_start().starts_with('&'),
+            None => tail.starts_with(|c: char| c.is_ascii_digit()),
+        };
+        let name = t.len() >= 3 || (n > 0 && text[tokens[n - 1].end..t.start].contains('&'));
+        if name && closed {
+            return Some(n + 1);
+        }
+    }
+    None
 }
 
 /// A sense that is only a capitalised word or two, the field label of the sense after it.
@@ -253,7 +355,12 @@ fn clean(s: &str) -> String {
         match c {
             '[' => depth_sq += 1,
             ']' => depth_sq = depth_sq.saturating_sub(1),
-            '"' if depth_sq == 0 && (in_quote || opens) => in_quote = !in_quote,
+            '"' if depth_sq == 0 && (in_quote || opens) => {
+                in_quote = !in_quote;
+                if !in_quote {
+                    out.push(QUOTE_END);
+                }
+            }
             _ if depth_sq == 0 && !in_quote => out.push(c),
             _ => {}
         }
@@ -393,5 +500,56 @@ mod tests {
         let e =
             parse_text("SPAN\nSpan, n.\n\nDefn: A measure of 9\" or more; the reach of a hand.\n");
         assert!(e[0].text.contains("reach of a hand"));
+    }
+
+    fn unlinked(e: &Entry) -> Vec<&str> {
+        e.unlinked.iter().map(|r| &e.text[r.clone()]).collect()
+    }
+
+    #[test]
+    fn abbreviations_in_a_definition_name_no_word() {
+        let e = parse_text(
+            "DOST\nDost, 2d pers. sing. pres.\n\nDefn: 2d pers. sing. pres. of Do. Also n. a thing, p. p. of Run, imp. & p. p. Sung.\n",
+        );
+        assert_eq!(
+            unlinked(&e[0]),
+            ["pers", "sing", "pres", "n", "p", "p", "imp", "p", "p"]
+        );
+    }
+
+    #[test]
+    fn the_last_word_of_a_sentence_is_still_a_word() {
+        let e = parse_text(
+            "SPAN\nSpan, n.\n\n1. A measure of the hand. A thing.\n\n2. The reach of a hand.\n\n3. A bird, as a hen.\n",
+        );
+        assert!(unlinked(&e[0]).is_empty());
+    }
+
+    #[test]
+    fn a_source_after_a_quotation_names_no_word() {
+        let e = parse_text(
+            "ABACK\nA*back\", adv.\n\n1. Toward the rear. \"Therewith she started.\" Sir W. Scott.\n\n2. Behind. \"In the rear.\" Beau. & Fl.\n\n3. Near. \"Close by.\" Bacon. See Pope.\n",
+        );
+        assert_eq!(unlinked(&e[0]), ["Sir W. Scott", "Beau. & Fl", "Bacon"]);
+    }
+
+    #[test]
+    fn a_name_that_starts_a_sentence_is_not_a_source() {
+        let e = parse_text("PAPAL\nPapal, a.\n\nDefn: Of the Pope. See Pope.\n");
+        assert!(unlinked(&e[0]).is_empty());
+    }
+
+    #[test]
+    fn an_abbreviation_or_a_source_adds_no_edge_to_a_word_it_spells() {
+        let e = parse_text(
+            "DOST\nDost, 2d pers. sing. pres.\n\nDefn: 2d pers. sing. pres. of Do. \"Dost thou?\" Bacon.\n\nPERS\nPers, a.\n\nDefn: Light blue.\n\nSING\nSing, v. i.\n\nDefn: To make music.\n\nBACON\nBacon, n.\n\nDefn: Cured meat.\n\nDO\nDo, v. t.\n\nDefn: To perform.\n",
+        );
+        let (g, _) = crate::graph::Graph::build(&e, &[], &crate::language::ENGLISH);
+        let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+        let dost = id("dost") as u32;
+        for w in ["pers", "sing", "bacon"] {
+            assert!(!g.out(id(w)).contains(&dost), "{w}");
+        }
+        assert!(g.out(id("do")).contains(&dost));
     }
 }

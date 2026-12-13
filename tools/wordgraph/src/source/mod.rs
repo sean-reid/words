@@ -18,12 +18,14 @@ pub struct Sense {
 }
 
 /// One dictionary entry: its headword spellings (variants first-listed wins) and its definition text,
-/// with the byte ranges of its senses and of the runs of text that are markers, not definition.
+/// with the byte ranges of its senses, of the runs of text that are markers, not definition, and of
+/// the runs that are shown but name no word, such as an abbreviation or a quotation's source.
 pub struct Entry {
     pub headwords: Vec<String>,
     pub text: String,
     pub senses: Vec<Sense>,
     pub hidden: Vec<Range<usize>>,
+    pub unlinked: Vec<Range<usize>>,
 }
 
 impl Entry {
@@ -45,6 +47,7 @@ impl Entry {
             text,
             senses,
             hidden: Vec::new(),
+            unlinked: Vec::new(),
         }
     }
 }
