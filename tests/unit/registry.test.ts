@@ -1,0 +1,145 @@
+import { describe, expect, it } from "vitest";
+import type { DictSummary, Index } from "../../src/app/data";
+import { nameHtml, panelHtml } from "../../src/app/picker";
+import {
+  displayName,
+  groupDicts,
+  OTHER,
+  shortName,
+} from "../../src/app/registry";
+
+const dict = (id: string, name = id, nodes = 1234): DictSummary => ({
+  id,
+  name,
+  url: "",
+  licence: "",
+  nodes,
+  edges: 0,
+  kernel: 0,
+  core: 0,
+});
+
+const thumb = (version: string, id: string) => `/t/${version}/${id}.svg`;
+
+describe("groupDicts", () => {
+  const ids = [
+    "toki-pona",
+    "wiktionary-ru",
+    "shuowen",
+    "wiktionary-fr",
+    "wordnet",
+    "wiktionary-de",
+    "webster-1913",
+  ];
+  const groups = groupDicts(ids.map((id) => dict(id)));
+
+  it("puts English first, then the rest by English name", () => {
+    expect(groups.map((g) => g.language.english)).toEqual([
+      "English",
+      "Classical Chinese",
+      "French",
+      "German",
+      "Russian",
+      "Toki Pona",
+    ]);
+  });
+
+  it("keeps the order dictionaries arrive in within a group", () => {
+    expect(groups[0]!.dicts.map((d) => d.id)).toEqual([
+      "wordnet",
+      "webster-1913",
+    ]);
+  });
+
+  it("puts an unknown id under Other, last, even when it is the only one", () => {
+    const withNew = groupDicts([dict("new-one", "Newdict"), dict("wordnet")]);
+    expect(withNew.map((g) => g.language)).toHaveLength(2);
+    expect(withNew[1]!.language).toBe(OTHER);
+    expect(withNew[1]!.dicts[0]!.id).toBe("new-one");
+    expect(groupDicts([dict("x")])[0]!.language).toBe(OTHER);
+  });
+
+  it("omits languages with no dictionary", () => {
+    expect(groupDicts([dict("wordnet")])).toHaveLength(1);
+    expect(groupDicts([])).toEqual([]);
+  });
+});
+
+describe("names", () => {
+  it("uses each edition's own name", () => {
+    expect(displayName(dict("wiktionary-fr"))).toBe("Wiktionnaire");
+    expect(displayName(dict("wiktionary-ru"))).toBe("Викисловарь");
+    expect(displayName(dict("toki-pona"))).toBe("lipu Linku");
+    expect(shortName(dict("shuowen"))).toBe("Shuowen 說文解字");
+    expect(shortName(dict("webster-1913"))).toBe("Webster's 1913");
+  });
+
+  it("falls back to the published name for an unknown id", () => {
+    expect(shortName(dict("new-one", "A New Dictionary"))).toBe(
+      "A New Dictionary",
+    );
+    expect(displayName(dict("new-one", "A New Dictionary"))).toBe(
+      "A New Dictionary",
+    );
+  });
+});
+
+describe("panelHtml", () => {
+  const index: Index = {
+    version: "v1",
+    dictionaries: [
+      dict("wordnet", "WordNet", 147306),
+      dict("shuowen", "Shuowen", 9000),
+      dict("new-one", "Newdict <b>"),
+    ],
+  };
+  const html = panelHtml(index, "shuowen", thumb);
+
+  it("marks the current dictionary and links every entry", () => {
+    expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(html).toContain(
+      '<a href="/shuowen" data-id="shuowen" aria-current="page">',
+    );
+    expect(html).toContain('href="/wordnet"');
+    expect(html).toContain('href="/new-one"');
+  });
+
+  it("marks the index link current when no dictionary is", () => {
+    expect(panelHtml(index, null, thumb)).toContain(
+      '<a class="pall" href="/" aria-current="page">',
+    );
+  });
+
+  it("tags native names with their language and defers thumbnails", () => {
+    expect(html).toContain(
+      '<span lang="zh-Hant">文言</span><span class="pen"> · Classical Chinese</span>',
+    );
+    expect(html).toContain('<span lang="zh-Hant">說文解字</span>');
+    expect(html).toContain('data-src="/t/v1/wordnet.svg"');
+    expect(html).not.toMatch(/ src=/);
+    expect(html).toContain("147,306");
+  });
+
+  it("escapes names and groups the unknown one under Other", () => {
+    expect(html).toContain("Newdict &lt;b&gt;");
+    expect(html).not.toContain("<b>");
+    expect(html).toContain(">Other</p>");
+  });
+});
+
+describe("nameHtml", () => {
+  it("tags every Han-initial name, however often it is called", () => {
+    for (let i = 0; i < 3; i++) {
+      expect(nameHtml("說文解字", "en")).toBe(
+        '<span lang="zh-Hant">說文解字</span>',
+      );
+      expect(nameHtml("文言", "")).toBe('<span lang="zh-Hant">文言</span>');
+    }
+  });
+
+  it("splits mixed names and keeps the given language on the rest", () => {
+    expect(nameHtml("Shuowen 說文解字", "en")).toBe(
+      '<span lang="en">Shuowen </span><span lang="zh-Hant">說文解字</span>',
+    );
+  });
+});

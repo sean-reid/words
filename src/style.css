@@ -21,6 +21,7 @@
 }
 
 :root {
+  --magnifier: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='8.5' cy='8.5' r='5.5' fill='none' stroke='black' stroke-width='1.6'/%3E%3Cpath d='M12.7 12.7L18 18' stroke='black' stroke-width='1.6'/%3E%3C/svg%3E");
   color-scheme: light;
   --paper: #f4efe6;
   --ink: #1b1a17;
@@ -147,29 +148,128 @@ header {
   align-items: center;
 }
 
-nav {
-  display: flex;
-  gap: 1.4rem;
+.picker {
+  position: relative;
   flex: 1 1 auto;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
-nav a {
-  white-space: nowrap;
-  text-decoration: none;
-  color: var(--ink-soft);
-  min-height: 44px;
+.picker button {
   display: inline-flex;
   align-items: center;
+  gap: 0.55rem;
+  max-width: 100%;
+  padding: 0 0.2rem;
+  color: var(--ink-soft);
+  text-decoration: none;
 }
 
-nav a[aria-current] {
+.picker button:not(:disabled) {
   color: var(--ink);
+}
+
+.picker .plabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker svg {
+  flex: none;
+  transition: transform 0.15s;
+}
+
+.picker button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+#picker-panel {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  left: 0;
+  width: 24rem;
+  max-width: calc(100vw - 2rem);
+  max-height: min(34rem, calc(100vh - 90px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  box-shadow: none;
+  animation: panel-in 0.15s ease-out;
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+#picker-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pen {
+  text-transform: none;
+  letter-spacing: 0;
+  opacity: 0.75;
+}
+
+.pgroup {
+  margin: 0;
+  padding: 0.9rem 1rem 0.3rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+#picker-panel li a {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.8rem;
+  min-height: 56px;
+  padding: 4px 1rem;
+  text-decoration: none;
+}
+
+#picker-panel li a:hover {
+  background: var(--shade);
+}
+
+#picker-panel li a[aria-current] .pname {
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
+}
+
+#picker-panel img {
+  width: 48px;
+  height: 48px;
+  display: block;
+}
+
+.pcount {
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.pall {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 1rem;
+  border-top: 1px solid var(--rule);
+}
+
+.pall[aria-current] {
+  text-decoration-thickness: 2px;
 }
 
 #search {
@@ -435,26 +535,73 @@ footer p {
   color: var(--ink-soft);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 600px) {
   header {
-    flex-wrap: wrap;
-    gap: 0 1.2rem;
-    height: auto;
-    padding: 0.2rem 1.1rem;
+    position: relative;
   }
 
-  nav {
-    order: 3;
-    flex-basis: 100%;
-    flex-wrap: wrap;
-    gap: 0 1.1rem;
-    font-size: 0.95rem;
+  .picker {
+    position: static;
+    flex: 0 1 auto;
+  }
+
+  #picker-panel {
+    top: 100%;
+    left: 0;
+    right: 0;
+    width: auto;
+    max-width: none;
+    max-height: calc(100dvh - 66px);
+    border-width: 1px 0;
+    box-shadow: none;
   }
 
   #search {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 369px) {
+  #search {
+    flex: none;
+    width: 44px;
+    padding: 0;
+    border-bottom: 0;
+    background: currentColor;
+    -webkit-mask: var(--magnifier) center / 20px no-repeat;
+    mask: var(--magnifier) center / 20px no-repeat;
+    cursor: pointer;
+  }
+
+  #search:disabled {
+    opacity: 0.4;
+  }
+
+  #search:not(:focus)::placeholder {
+    color: transparent;
+  }
+
+  #search:focus {
+    position: absolute;
+    z-index: 20;
+    top: 11px;
+    left: 1.1rem;
+    right: 1.1rem;
     width: auto;
-    flex: 1;
-    min-width: 8rem;
+    padding: 0 0.1rem;
+    background: var(--paper);
+    -webkit-mask: none;
+    mask: none;
+    border-bottom: 1px solid var(--ink);
+    cursor: text;
+  }
+}
+
+@media (max-width: 900px) {
+  header {
+    gap: 0.9rem;
+    padding: 0 1.1rem;
   }
 
   .dict {

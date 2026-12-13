@@ -33,7 +33,31 @@
   <body>
     <header>
       <a class="mark" href="/">words</a>
-      <nav id="tabs" aria-label="Dictionaries"></nav>
+      <div class="picker" id="picker">
+        <button
+          type="button"
+          id="picker-button"
+          aria-expanded="false"
+          aria-controls="picker-panel"
+          disabled
+        >
+          <span class="plabel">Dictionaries</span>
+          <svg viewBox="0 0 12 8" width="12" height="8" aria-hidden="true">
+            <path
+              d="M1 1.5l5 5 5-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+            />
+          </svg>
+        </button>
+        <nav
+          id="picker-panel"
+          data-panel
+          aria-label="Dictionaries"
+          hidden
+        ></nav>
+      </div>
       <input
         id="search"
         type="search"
