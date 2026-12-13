@@ -6,6 +6,7 @@ import {
   idsInRect,
   clampView,
   fitView,
+  focusZoom,
   homeView,
   nearest,
   panBy,
@@ -283,5 +284,25 @@ describe("fitView", () => {
         800,
       ).z,
     ).toBe(MAX_ZOOM);
+  });
+});
+
+describe("focusZoom", () => {
+  it("keeps the 5x zoom on large maps", () => {
+    for (const n of [90_000, 449_000, 9_800, 1_500]) {
+      expect(focusZoom(1, n)).toBe(5);
+      expect(focusZoom(2, n)).toBe(5);
+    }
+  });
+
+  it("never zooms out from where the view already is", () => {
+    expect(focusZoom(12, 90_000)).toBe(12);
+    expect(focusZoom(3, 12)).toBe(3);
+  });
+
+  it("stays wide enough on a small map to keep its neighbourhood in view", () => {
+    expect(focusZoom(1, 178)).toBeCloseTo(Math.sqrt(178 / 60), 9);
+    expect(focusZoom(1, 178)).toBeLessThan(2);
+    expect(focusZoom(1, 12)).toBe(1);
   });
 });

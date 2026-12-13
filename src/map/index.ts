@@ -6,6 +6,7 @@ import {
   buildGrid,
   clampView,
   fitView,
+  focusZoom,
   homeView,
   idsInRect,
   nearest,
@@ -386,7 +387,7 @@ export function createMap(
       clampView({
         x: data.xy[2 * id]! / U16,
         y: data.xy[2 * id + 1]! / U16,
-        z: Math.max(view.z, 5),
+        z: focusZoom(view.z, n),
       }),
     );
   }

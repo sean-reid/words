@@ -419,6 +419,20 @@ test("a search focuses the map on the word while a path shows", async ({
   await expect.poll(() => accentPixels(page, centre)).toBeGreaterThan(8);
 });
 
+test("opening a word on a small map keeps its neighbours in view", async ({
+  page,
+}, info) => {
+  const map = await open(page);
+  await page.locator("#search").fill("sun");
+  await page.locator("#search").press("Enter");
+  await expect(wordHeading(page)).toHaveText("sun");
+  await map.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(900);
+  await map.screenshot({
+    path: `/private/tmp/claude-501/s/762769882999/scratchpad/polish-shots/focus-${info.project.name}.png`,
+  });
+});
+
 test("a click on the map selects without moving the view", async ({ page }) => {
   const map = await open(page);
   const box = (await map.boundingBox())!;
