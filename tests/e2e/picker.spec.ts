@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 const DICT = "/webster-1913";
 const FAKES = ["Fake One", "Fake Two", "Fake Three"];
-const WIDTHS = [320, 375, 768, 1024, 1440];
+const WIDTHS = [320, 360, 375, 768, 1024, 1440];
 
 interface Latest {
   version: string;
@@ -235,6 +235,9 @@ test("opening the panel does not move the page or the map", async ({
 }) => {
   await ready(page, DICT);
   await expect(page.locator("#summary")).toContainText("12 words");
+  await expect(page.locator("#progress")).toBeEmpty();
+  await expect(page.locator("#ranks li").first()).toBeVisible();
+  await expect(page.locator("#search")).toBeEnabled();
   const before = await page.locator("#map").boundingBox();
   const aside = await page.locator("aside").boundingBox();
   await button(page).click();
@@ -254,3 +257,124 @@ test("a long list scrolls inside the panel", async ({ page }) => {
     await panel(page).evaluate((p) => p.scrollHeight > p.clientHeight),
   ).toBe(true);
 });
+
+test("Escape closes the panel even when focus is outside it", async ({
+  page,
+}) => {
+  await ready(page, DICT);
+  await button(page).click();
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toBeHidden();
+  await expect(button(page)).toBeFocused();
+});
+
+test("a modified click leaves the panel open and Enter on the current entry returns focus", async ({
+  page,
+}) => {
+  await ready(page, DICT);
+  await button(page).click();
+  await panel(page)
+    .locator('a[data-id="wordnet"]')
+    .click({ modifiers: ["ControlOrMeta"] });
+  await expect(panel(page)).toBeVisible();
+  await expect(page).toHaveURL(DICT);
+  await page.keyboard.press("Escape");
+  await button(page).focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(panel(page).locator('a[data-id="webster-1913"]')).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(panel(page)).toBeHidden();
+  await expect(button(page)).toBeFocused();
+});
+
+test("when the dictionary list fails to load the page says so and the button is off", async ({
+  page,
+}) => {
+  await page.route("**/data/latest.json", (r) => r.fulfill({ status: 500 }));
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toContainText("Could not load");
+  await expect(button(page)).toBeDisabled();
+  await expect(button(page)).toHaveAttribute(
+    "title",
+    "Could not load the dictionaries",
+  );
+  await expect(panel(page)).toBeHidden();
+  await page.unroute("**/data/latest.json");
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(button(page)).toBeEnabled();
+  await expect(button(page)).not.toHaveAttribute("title", /.+/);
+});
+
+test("the page behind the mobile sheet does not scroll and scrolling returns on close", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 600 });
+  await withFakes(page);
+  await ready(page);
+  await page.evaluate(() => (document.documentElement.style.overflow = "auto"));
+  await page.mouse.wheel(0, 200);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  await page.evaluate(() => scrollTo(0, 0));
+  await button(page).click();
+  expect(
+    await page.evaluate(
+      () => getComputedStyle(document.documentElement).overflow,
+    ),
+  ).toBe("hidden");
+  await page.mouse.move(100, 300);
+  await page.mouse.wheel(0, 300);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await page.keyboard.press("Escape");
+  expect(
+    await page.evaluate(() => document.documentElement.style.overflow),
+  ).toBe("auto");
+  await page.mouse.wheel(0, 200);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+});
+
+test("going back closes the panel", async ({ page }) => {
+  await ready(page);
+  await button(page).click();
+  await panel(page).locator('a[data-id="webster-1913"]').click();
+  await expect(page).toHaveURL(DICT);
+  await button(page).click();
+  await expect(panel(page)).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL("/");
+  await expect(panel(page)).toBeHidden();
+  await expect(button(page)).toHaveAttribute("aria-expanded", "false");
+});
+
+for (const width of [320, 360, 375]) {
+  test(`at ${width}px the button reads in full and search stays usable`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await ready(page, DICT);
+    const search = page.locator("#search");
+    await expect(search).toBeEnabled();
+    const label = await page
+      .locator(".plabel")
+      .evaluate((l) => l.scrollWidth <= l.clientWidth);
+    expect(label).toBe(true);
+    const box = (await search.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    if (width < 370) {
+      expect(box.width).toBe(44);
+      await search.click();
+      await expect(search).toBeFocused();
+      const open = (await search.boundingBox())!;
+      expect(open.width).toBeGreaterThan(200);
+      expect(open.x).toBeGreaterThanOrEqual(0);
+      expect(open.x + open.width).toBeLessThanOrEqual(width);
+      expect(open.y + open.height).toBeLessThanOrEqual(66);
+      await page.keyboard.press("Escape");
+      await expect(search).not.toBeFocused();
+      expect((await search.boundingBox())!.width).toBe(44);
+    } else {
+      expect(box.width).toBeGreaterThanOrEqual(80);
+    }
+  });
+}

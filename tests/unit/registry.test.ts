@@ -112,7 +112,7 @@ describe("panelHtml", () => {
 
   it("tags native names with their language and defers thumbnails", () => {
     expect(html).toContain(
-      '<span lang="zh-Hant">文言</span> Classical Chinese',
+      '<span lang="zh-Hant">文言</span><span class="pen"> · Classical Chinese</span>',
     );
     expect(html).toContain('<span lang="zh-Hant">說文解字</span>');
     expect(html).toContain('data-src="/t/v1/wordnet.svg"');
