@@ -17,6 +17,4 @@ npm run test:e2e   # Playwright against wrangler dev
 
 One Cloudflare Worker serves the built site from its static assets and answers `/api/health`. GitHub Actions deploys it when CI passes on main.
 
-## License
-
-MIT for the code. Graph data derived from each dictionary carries that dictionary's licence, stated on its page.
+The code is MIT; graph data derived from each dictionary carries that dictionary's licence, stated on its page.
