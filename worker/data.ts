@@ -72,15 +72,22 @@ const rangeNotSatisfiable = (size: number) =>
 const STORED = "gzip";
 
 function acceptsGzip(header: string | null): boolean {
-  let q = -1;
+  let gzip: number | undefined;
+  let star: number | undefined;
   for (const part of (header ?? "").split(",")) {
-    const [name, ...params] = part.trim().toLowerCase().split(";");
-    if (name !== STORED && name !== "x-gzip" && name !== "*") continue;
-    const weight = params.find((p) => p.trim().startsWith("q="));
-    const value = weight ? Number(weight.trim().slice(2)) : 1;
-    if (name !== "*" || q < 0) q = Number.isNaN(value) ? 0 : value;
+    const [rawName, ...params] = part.toLowerCase().split(";");
+    const name = rawName?.trim();
+    const isGzip = name === STORED || name === "x-gzip";
+    if (!isGzip && name !== "*") continue;
+    const weight = params
+      .map((p) => p.replace(/\s/g, ""))
+      .find((p) => p.startsWith("q="));
+    const parsed = weight ? Number(weight.slice(2)) : 1;
+    const q = Number.isNaN(parsed) ? 0 : parsed;
+    if (isGzip) gzip = q;
+    else star = q;
   }
-  return q > 0;
+  return (gzip ?? star ?? 0) > 0;
 }
 
 const etags = (value: string) =>
@@ -198,23 +205,17 @@ export async function handleData(
     headers.set("content-length", String(range ? range.length : obj.size));
   }
 
+  const init: ResponseInit = { status: range ? 206 : 200, headers };
+  if (stored && !decode) init.encodeBody = "manual";
+
   if (request.method === "HEAD") {
     await obj.body.cancel();
-    return new Response(null, {
-      status: range ? 206 : 200,
-      headers,
-      encodeBody: "manual",
-    });
+    return new Response(null, init);
   }
 
   const body = decode
     ? obj.body.pipeThrough(new DecompressionStream(STORED))
     : obj.body;
-  const init: ResponseInit = {
-    status: range ? 206 : 200,
-    headers,
-    encodeBody: "manual",
-  };
   if (!plain) return new Response(body, init);
   const [served, kept] = body.tee();
   ctx.waitUntil(caches.default.put(cacheKey, new Response(kept, init)));
@@ -225,5 +226,5 @@ const revive = (cached: Response) =>
   new Response(cached.body, {
     status: cached.status,
     headers: cached.headers,
-    encodeBody: "manual",
+    ...(cached.headers.has("content-encoding") && { encodeBody: "manual" }),
   });

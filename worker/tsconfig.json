@@ -4,5 +4,10 @@
     "lib": ["ES2023"],
     "types": ["@cloudflare/workers-types"]
   },
-  "include": [".", "../tests/unit/worker.test.ts"]
+  "include": [
+    ".",
+    "../tests/unit/worker.test.ts",
+    "../tests/unit/worker-workerd.test.ts",
+    "../tests/unit/workerd.ts"
+  ]
 }

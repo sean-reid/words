@@ -513,6 +513,50 @@ describe("/data with a stored gzip object", () => {
   });
 });
 
+describe("/data accept-encoding parsing", () => {
+  const path = `/data/${version}/webster-1913/packed.bin`;
+  const encoded = async (value: string) =>
+    (await call(path, { headers: { "accept-encoding": value } })).headers.get(
+      "content-encoding",
+    ) === "gzip";
+
+  it.each([
+    "gzip ;q=1",
+    "gzip ; q=0.5",
+    "br, gzip ; q = 0.5",
+    "*, gzip;q=1",
+    "gzip;q=0, gzip;q=1",
+    "gzip;q=0, *;q=1, gzip;q=1",
+    "x-gzip",
+    " GZip ",
+    "identity, *",
+  ])("serves encoded for %s", async (value) => {
+    expect(await encoded(value)).toBe(true);
+  });
+
+  it.each([
+    "gzip;q=0, *",
+    "*, gzip;q=0",
+    "gzip ; q = 0",
+    "x-gzip;q=0, *",
+    "gzip;q=abc",
+    "*;q=0, br",
+    "identity",
+  ])("decodes for %s", async (value) => {
+    expect(await encoded(value)).toBe(false);
+  });
+
+  it("answers 500 for an unsupported stored encoding", async () => {
+    const key = `${version}/webster-1913/brotli.bin`;
+    await env.DATA.put(key, graph, { httpMetadata: { contentEncoding: "br" } });
+    const res = await call(`/data/${key}`, {
+      headers: { "accept-encoding": "gzip, br" },
+    });
+    expect(res.status).toBe(500);
+    await res.arrayBuffer();
+  });
+});
+
 describe("/data cache with a stored gzip object", () => {
   const key = `${version}/webster-1913/cached-packed.bin`;
   const path = `/data/${key}`;
