@@ -1,9 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { gzipSync } from "node:zlib";
 import { Miniflare } from "miniflare";
 import worker, { type Env } from "../../worker/index";
 
 const version = "2026-12-12.1";
 const graph = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+const packed = new Uint8Array(gzipSync(Buffer.alloc(4096, 7), { level: 9 }));
+const unpacked = new Uint8Array(4096).fill(7);
 
 let mf: Miniflare;
 let originalCaches: PropertyDescriptor | undefined;
@@ -53,6 +56,12 @@ beforeAll(async () => {
   await env.DATA.put(`${version}/webster-1913/tiles/3/5/2.bin`, graph);
   await env.DATA.put(`${version}/webster-1913/notes.json`, "plain", {
     httpMetadata: { contentType: "text/plain" },
+  });
+  await env.DATA.put(`${version}/webster-1913/packed.bin`, packed, {
+    httpMetadata: {
+      contentType: "application/octet-stream",
+      contentEncoding: "gzip",
+    },
   });
   await env.DATA.put("latest.json", `{"version":"${version}"}`);
 });
@@ -366,5 +375,225 @@ describe("/data through the cache", () => {
       match.mockRestore();
       put.mockRestore();
     }
+  });
+});
+
+describe("/data with a stored gzip object", () => {
+  const path = `/data/${version}/webster-1913/packed.bin`;
+  const gz = { "accept-encoding": "gzip, br" };
+
+  it("serves the stored bytes with content-encoding to a gzip client", async () => {
+    const res = await call(path, { headers: gz });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-encoding")).toBe("gzip");
+    expect(res.headers.get("vary")).toBe("Accept-Encoding");
+    expect(res.headers.get("content-length")).toBe(String(packed.length));
+    expect(res.headers.get("accept-ranges")).toBeNull();
+    expect(res.headers.get("content-type")).toBe("application/octet-stream");
+    expect(await bytes(res)).toEqual(packed);
+  });
+
+  it.each([undefined, "identity", "br", "gzip;q=0", "*;q=0"])(
+    "decodes in the worker for accept-encoding %s",
+    async (value) => {
+      const res = await call(path, {
+        headers: value ? { "accept-encoding": value } : {},
+      });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-encoding")).toBeNull();
+      expect(res.headers.get("content-length")).toBeNull();
+      expect(res.headers.get("vary")).toBe("Accept-Encoding");
+      expect(await bytes(res)).toEqual(unpacked);
+    },
+  );
+
+  it.each(["gzip", "GZIP", "x-gzip", "*", "br, gzip;q=0.5", "*;q=0.1"])(
+    "serves encoded for accept-encoding %s",
+    async (value) => {
+      const res = await call(path, { headers: { "accept-encoding": value } });
+      expect(res.headers.get("content-encoding")).toBe("gzip");
+    },
+  );
+
+  it("gives the two representations different etags", async () => {
+    const enc = (await call(path, { headers: gz })).headers.get("etag")!;
+    const dec = (await call(path)).headers.get("etag")!;
+    expect(enc).not.toBe(dec);
+  });
+
+  it("answers If-None-Match per representation", async () => {
+    const enc = (await call(path, { headers: gz })).headers.get("etag")!;
+    const dec = (await call(path)).headers.get("etag")!;
+    const hit = await call(path, {
+      headers: { ...gz, "if-none-match": enc },
+    });
+    expect(hit.status).toBe(304);
+    expect(hit.headers.get("etag")).toBe(enc);
+    expect(hit.headers.get("vary")).toBe("Accept-Encoding");
+    const cross = await call(path, {
+      headers: { ...gz, "if-none-match": dec },
+    });
+    expect(cross.status).toBe(200);
+    const same = await call(path, { headers: { "if-none-match": dec } });
+    expect(same.status).toBe(304);
+  });
+
+  it("answers If-Match and If-Unmodified-Since with 412 when they fail", async () => {
+    const a = await call(path, { headers: { ...gz, "if-match": '"nope"' } });
+    expect(a.status).toBe(412);
+    const b = await call(path, {
+      headers: { ...gz, "if-unmodified-since": new Date(0).toUTCString() },
+    });
+    expect(b.status).toBe(412);
+  });
+
+  it("serves a matching If-Match", async () => {
+    const etag = (await call(path, { headers: gz })).headers.get("etag")!;
+    const res = await call(path, { headers: { ...gz, "if-match": etag } });
+    expect(res.status).toBe(200);
+  });
+
+  it("answers If-Modified-Since with 304", async () => {
+    const res = await call(path, {
+      headers: {
+        ...gz,
+        "if-modified-since": new Date(Date.now() + 60_000).toUTCString(),
+      },
+    });
+    expect(res.status).toBe(304);
+  });
+
+  it.each([
+    ["bytes=2-5", gz],
+    ["bytes=-3", gz],
+    ["bytes=9999-", gz],
+    ["bytes=2-5", {}],
+    ["bytes=9999-", {}],
+  ])(
+    "ignores Range %s and answers 200 with the whole object",
+    async (range, extra) => {
+      const res = await call(path, { headers: { range, ...extra } });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-range")).toBeNull();
+      const want = "accept-encoding" in extra ? packed : unpacked;
+      expect(await bytes(res)).toEqual(want);
+    },
+  );
+
+  it("answers HEAD with encoded length and no body", async () => {
+    const res = await call(path, { method: "HEAD", headers: gz });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-encoding")).toBe("gzip");
+    expect(res.headers.get("content-length")).toBe(String(packed.length));
+    expect(await res.text()).toBe("");
+  });
+
+  it("answers HEAD for an identity client without a length", async () => {
+    const res = await call(path, { method: "HEAD" });
+    expect(res.headers.get("content-encoding")).toBeNull();
+    expect(res.headers.get("content-length")).toBeNull();
+  });
+
+  it("leaves identity objects without content-encoding or vary", async () => {
+    const res = await call(`/data/${version}/webster-1913/graph.bin`, {
+      headers: gz,
+    });
+    expect(res.headers.get("content-encoding")).toBeNull();
+    expect(res.headers.get("vary")).toBeNull();
+    expect(res.headers.get("accept-ranges")).toBe("bytes");
+    expect(await bytes(res)).toEqual(graph);
+  });
+
+  it("serves an identity object byte-ranged to a gzip client", async () => {
+    const res = await call(`/data/${version}/webster-1913/graph.bin`, {
+      headers: { ...gz, range: "bytes=2-5" },
+    });
+    expect(res.status).toBe(206);
+    expect(await bytes(res)).toEqual(graph.slice(2, 6));
+  });
+});
+
+describe("/data accept-encoding parsing", () => {
+  const path = `/data/${version}/webster-1913/packed.bin`;
+  const encoded = async (value: string) =>
+    (await call(path, { headers: { "accept-encoding": value } })).headers.get(
+      "content-encoding",
+    ) === "gzip";
+
+  it.each([
+    "gzip ;q=1",
+    "gzip ; q=0.5",
+    "br, gzip ; q = 0.5",
+    "*, gzip;q=1",
+    "gzip;q=0, gzip;q=1",
+    "gzip;q=0, *;q=1, gzip;q=1",
+    "x-gzip",
+    " GZip ",
+    "identity, *",
+  ])("serves encoded for %s", async (value) => {
+    expect(await encoded(value)).toBe(true);
+  });
+
+  it.each([
+    "gzip;q=0, *",
+    "*, gzip;q=0",
+    "gzip ; q = 0",
+    "x-gzip;q=0, *",
+    "gzip;q=abc",
+    "*;q=0, br",
+    "identity",
+  ])("decodes for %s", async (value) => {
+    expect(await encoded(value)).toBe(false);
+  });
+
+  it("answers 500 for an unsupported stored encoding", async () => {
+    const key = `${version}/webster-1913/brotli.bin`;
+    await env.DATA.put(key, graph, { httpMetadata: { contentEncoding: "br" } });
+    const res = await call(`/data/${key}`, {
+      headers: { "accept-encoding": "gzip, br" },
+    });
+    expect(res.status).toBe(500);
+    await res.arrayBuffer();
+  });
+});
+
+describe("/data cache with a stored gzip object", () => {
+  const key = `${version}/webster-1913/cached-packed.bin`;
+  const path = `/data/${key}`;
+  const gz = { "accept-encoding": "gzip" };
+
+  beforeAll(async () => {
+    await env.DATA.put(key, packed, {
+      httpMetadata: { contentEncoding: "gzip" },
+    });
+  });
+
+  it("keeps the two representations apart in either warm order", async () => {
+    await (await call(path)).arrayBuffer();
+    await (await call(path, { headers: gz })).arrayBuffer();
+    await settle();
+    await env.DATA.delete(key);
+    try {
+      const enc = await call(path, { headers: gz });
+      expect(enc.headers.get("content-encoding")).toBe("gzip");
+      expect(enc.headers.get("vary")).toBe("Accept-Encoding");
+      expect(enc.headers.get("etag")).not.toMatch(/-id"$/);
+      await enc.arrayBuffer();
+      const dec = await call(path);
+      expect(dec.headers.get("content-encoding")).toBeNull();
+      expect(await bytes(dec)).toEqual(unpacked);
+    } finally {
+      await env.DATA.put(key, packed, {
+        httpMetadata: { contentEncoding: "gzip" },
+      });
+    }
+  });
+
+  it("serves a cached encoded hit a 304 on a matching etag", async () => {
+    const etag = (await call(path, { headers: gz })).headers.get("etag")!;
+    const res = await call(path, {
+      headers: { ...gz, "if-none-match": etag },
+    });
+    expect(res.status).toBe(304);
   });
 });

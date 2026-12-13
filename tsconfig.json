@@ -15,5 +15,9 @@
     "types": ["node", "vite/client"]
   },
   "include": ["src", "demo", "tests", "scripts", "*.ts"],
-  "exclude": ["tests/unit/worker.test.ts"]
+  "exclude": [
+    "tests/unit/worker.test.ts",
+    "tests/unit/worker-workerd.test.ts",
+    "tests/unit/workerd.ts"
+  ]
 }

@@ -89,6 +89,22 @@ describe.skipIf(!out)("the loader against the wordgraph fixture", () => {
     }
   });
 
+  it("reaches exactly 100% of the listed sizes when the binaries arrive gzip-encoded", async () => {
+    bucket.gzip.value = true;
+    try {
+      const seen: Progress[] = [];
+      const data = await createLoader(bucket.base).dataset(
+        "webster-1913",
+        (p) => seen.push(p),
+      );
+      expect(data.graph.m).toBe(data.meta.edges);
+      expect(seen.at(-1)?.loaded).toBe(seen.at(-1)?.total);
+      expect(Math.max(...seen.map((p) => p.loaded))).toBe(seen[0]?.total);
+    } finally {
+      bucket.gzip.value = false;
+    }
+  });
+
   it("rejects an unknown dictionary and retries after an outage", async () => {
     const loader = createLoader(bucket.base);
     bucket.down.value = true;
