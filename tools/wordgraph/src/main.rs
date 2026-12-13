@@ -35,6 +35,9 @@ fn main() -> anyhow::Result<()> {
         g.m(),
         t.elapsed()
     );
+    if g.n() < 2 {
+        bail!("only {} usable headwords in {input}", g.n());
+    }
     std::fs::create_dir_all(outdir)?;
     output::run(&g, &report, outdir)
 }
