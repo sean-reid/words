@@ -7,8 +7,13 @@ export interface Dataset {
   metrics: Metrics;
 }
 
+const segment = (s: string): string =>
+  /^\.+$/.test(s) ? "%2E".repeat(s.length) : encodeURIComponent(s);
+
+export const dictHref = (dict: string): string => `/${segment(dict)}`;
+
 export const wordHref = (dict: string, word: string): string =>
-  `/${encodeURIComponent(dict)}/${encodeURIComponent(word)}`;
+  `${dictHref(dict)}/${segment(word)}`;
 
 export function link(dict: string, word: string): HTMLAnchorElement {
   const a = document.createElement("a");
@@ -16,3 +21,6 @@ export function link(dict: string, word: string): HTMLAnchorElement {
   a.textContent = word;
   return a;
 }
+
+export const plainClick = (e: MouseEvent): boolean =>
+  e.button === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);

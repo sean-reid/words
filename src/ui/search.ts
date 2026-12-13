@@ -33,6 +33,12 @@ export function attachSearch(
   list.id = id;
   list.className = "ws-suggest";
   list.setAttribute("role", "listbox");
+  list.setAttribute(
+    "aria-label",
+    input.getAttribute("aria-label") ??
+      input.labels?.[0]?.textContent ??
+      "Suggestions",
+  );
   list.hidden = true;
   input.after(list);
   input.setAttribute("role", "combobox");
@@ -120,6 +126,15 @@ export function attachSearch(
     input.removeEventListener("input", onInput);
     input.removeEventListener("keydown", onKey);
     input.removeEventListener("blur", onBlur);
+    for (const a of [
+      "role",
+      "aria-controls",
+      "aria-expanded",
+      "aria-autocomplete",
+      "aria-activedescendant",
+    ]) {
+      input.removeAttribute(a);
+    }
     list.remove();
   };
 }

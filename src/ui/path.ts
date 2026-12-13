@@ -46,6 +46,14 @@ export function attachPath(el: HTMLElement, ctx: PathContext): PathFinder {
   result.className = "ws-result";
   result.setAttribute("role", "status");
 
+  let shown = false;
+  const clear = () => {
+    if (!shown) return;
+    shown = false;
+    result.replaceChildren();
+    result.classList.remove("ws-chain");
+    ctx.onPath?.(null);
+  };
   const run = () => {
     if (from < 0 || to < 0) return;
     const path = shortestPath(data.graph, from, to, {
@@ -65,6 +73,7 @@ export function attachPath(el: HTMLElement, ctx: PathContext): PathFinder {
       });
       result.replaceChildren(...nodes);
     }
+    shown = true;
     result.classList.toggle("ws-chain", path !== null);
     ctx.onPath?.(path);
   };
@@ -83,8 +92,16 @@ export function attachPath(el: HTMLElement, ctx: PathContext): PathFinder {
       run();
     },
   });
-  a.input.addEventListener("input", () => (from = -1));
-  b.input.addEventListener("input", () => (to = -1));
+  const editFrom = () => {
+    from = -1;
+    clear();
+  };
+  const editTo = () => {
+    to = -1;
+    clear();
+  };
+  a.input.addEventListener("input", editFrom);
+  b.input.addEventListener("input", editTo);
   skip.addEventListener("change", run);
 
   el.classList.add("ws-path");
@@ -101,6 +118,9 @@ export function attachPath(el: HTMLElement, ctx: PathContext): PathFinder {
     destroy() {
       offFrom();
       offTo();
+      a.input.removeEventListener("input", editFrom);
+      b.input.removeEventListener("input", editTo);
+      skip.removeEventListener("change", run);
       el.replaceChildren();
     },
   };

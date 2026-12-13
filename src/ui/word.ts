@@ -1,6 +1,6 @@
 import { neighbours } from "../graph/neighbours";
 import { describe } from "../graph/describe";
-import { type Dataset, link } from "./context";
+import { type Dataset, dictHref, link, plainClick } from "./context";
 
 export interface WordContext {
   data: Dataset;
@@ -72,10 +72,10 @@ export function renderWord(el: HTMLElement, ctx: WordContext): void {
 
   const close = document.createElement("a");
   close.className = "ws-close";
-  close.href = `/${encodeURIComponent(dict)}`;
+  close.href = dictHref(dict);
   close.textContent = "Close";
   close.addEventListener("click", (e) => {
-    if (!ctx.onClose) return;
+    if (!ctx.onClose || !plainClick(e)) return;
     e.preventDefault();
     ctx.onClose();
   });
