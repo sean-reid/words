@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { Meta } from "../../src/app/data";
 import { footer, legend, ranks, rings, summary } from "../../src/app/summary";
 
@@ -10,9 +10,10 @@ const n = (x: number) => x.toLocaleString("en-US");
 describe.skipIf(!out)(
   "the summary from the wordgraph fixture meta.json",
   () => {
-    const meta = JSON.parse(
-      readFileSync(join(out!, "meta.json"), "utf8"),
-    ) as Meta;
+    let meta: Meta;
+    beforeAll(() => {
+      meta = JSON.parse(readFileSync(join(out!, "meta.json"), "utf8")) as Meta;
+    });
 
     it("states the numbers from meta.json", () => {
       const html = summary(meta, false);
