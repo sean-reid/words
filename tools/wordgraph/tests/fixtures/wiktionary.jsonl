@@ -1,0 +1,20 @@
+{"word": "dog", "pos": "noun", "lang": "English", "senses": [{"glosses": ["A mammal, Canis familiaris."]}, {"glosses": ["A cad."], "tags": ["slang"]}], "forms": [{"form": "dogs"}]}
+{"word": "dogs", "pos": "noun", "senses": [{"glosses": ["plural of dog"], "tags": ["form-of", "plural"], "form_of": [{"word": "dog"}]}]}
+{"word": "dogs", "pos": "verb", "senses": [{"glosses": ["third-person singular of dog"], "tags": ["form-of"], "form_of": [{"word": "dog", "extra": {"a": 1}}]}]}
+{"word": "bark", "pos": "noun", "senses": [{"glosses": ["The sound made by a dog."]}, {"glosses": ["The outer covering of a tree."]}]}
+{"word": "bark", "pos": "verb", "senses": [{"glosses": ["To make the sound of a dog."]}]}
+{"word": "colour", "pos": "noun", "senses": [{"glosses": ["alternative spelling of color"], "alt_of": [{"word": "color"}], "tags": ["alt-of"]}]}
+{"word": "saw", "pos": "noun", "senses": [{"glosses": ["A toothed blade."]}]}
+{"word": "broken", "pos": "noun", "senses": [{"glosses": ["unterminated
+{"word": "saw", "pos": "verb", "senses": [{"glosses": ["simple past tense of see"], "tags": ["form-of", "past"], "form_of": [{"word": "see"}]}, {"glosses": ["To cut with a toothed blade."]}]}
+{"word": "recieve", "pos": "verb", "senses": [{"glosses": ["Misspelling of receive."], "tags": ["misspelling"]}]}
+{"word": "paris", "pos": "name", "senses": [{"glosses": ["A city in France."]}]}
+{"word": "un", "pos": "prefix", "senses": [{"glosses": ["Not."]}]}
+{"word": "kick the bucket", "pos": "verb", "senses": [{"glosses": ["To die."]}]}
+{"word": "ing", "pos": "suffix", "senses": [{"glosses": ["Forms gerunds."]}]}
+{"word": "Paris", "pos": "noun", "senses": [{"glosses": ["A genus of plants."]}]}
+{"word": "zebra", "pos": "noun", "senses": [{"glosses": ["An African equine with black and white stripes."]}]}
+{"word": "teh", "pos": "det", "senses": [{"glosses": ["Misspelling of the."], "tags": ["misspelling"], "form_of": [{"word": "the"}]}]}
+{"word": "gizmo", "pos": "noun", "senses": [{"glosses": ["A small device."], "form_of": [{}]}]}
+{"word": "犬", "pos": "noun", "senses": [{"glosses": ["A dog."]}]}
+{"word": "last", "pos": "adj", "senses": [{"glosses": ["Final."]}]}

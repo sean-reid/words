@@ -1,4 +1,5 @@
 pub mod webster;
+pub mod wiktionary;
 pub mod wordnet;
 
 /// One dictionary entry: its headword spellings (variants first-listed wins) and its definition text.
@@ -26,5 +27,11 @@ pub const SOURCES: &[Info] = &[
         name: "Princeton WordNet 3.1",
         url: "https://wordnet.princeton.edu/",
         licence: "WordNet 3.1 licence",
+    },
+    Info {
+        id: "wiktionary-en",
+        name: "English Wiktionary",
+        url: "https://en.wiktionary.org/",
+        licence: "CC BY-SA 4.0",
     },
 ];

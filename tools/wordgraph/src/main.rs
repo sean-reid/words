@@ -26,11 +26,16 @@ fn main() -> anyhow::Result<()> {
     let entries = match info.id {
         "webster-1913" => source::webster::parse(input)?,
         "wordnet" => source::wordnet::parse(input)?,
+        "wiktionary-en" => source::wiktionary::parse(input)?,
         other => bail!("no parser for {other}"),
     };
     eprintln!("parse: {} entries in {:.1?}", entries.len(), t.elapsed());
     if entries.is_empty() {
-        bail!("no entries found in {}", input.display());
+        let hint = match info.id {
+            "webster-1913" => "; is it the Gutenberg text of ebook 29765?",
+            _ => "",
+        };
+        bail!("no entries found in {}{hint}", input.display());
     }
     let t = Instant::now();
     let (g, report) = graph::Graph::build(&entries);
