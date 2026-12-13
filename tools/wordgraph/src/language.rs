@@ -117,6 +117,17 @@ pub const DUTCH: Language = Language {
     elisions: &[],
 };
 
+pub const POLISH: Language = Language {
+    code: "pl",
+    tokenizer: Tokenizer::Words,
+    cased: true,
+    keep_case: true,
+    capital_names: true,
+    tables: &[],
+    function_words: include_str!("../data/polish/function-words.txt"),
+    elisions: &[],
+};
+
 impl Language {
     pub fn has(&self, table: Table) -> bool {
         self.tables.contains(&table)
@@ -172,7 +183,9 @@ mod tests {
         assert!(ru.contains("для") && ru.contains("что") && !ru.contains("дом"));
         let nl = DUTCH.function_word_set();
         assert!(nl.contains("het") && nl.contains("tussen") && !nl.contains("huis"));
-        let all = [&fr, &de, &ru, &nl];
+        let pl = POLISH.function_word_set();
+        assert!(pl.contains("przez") && pl.contains("który") && !pl.contains("dom"));
+        let all = [&fr, &de, &ru, &nl, &pl];
         assert!(all.iter().all(|s| !s.iter().any(|w| w.starts_with('#'))));
     }
 }

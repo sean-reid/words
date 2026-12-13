@@ -200,7 +200,7 @@ fn absorb(scan: &mut Scan, line: Line, code: &str, entry_forms: bool, capital_na
 mod tests {
     use super::*;
     use crate::graph::Graph;
-    use crate::language::{DUTCH, ENGLISH, FRENCH};
+    use crate::language::{DUTCH, ENGLISH, FRENCH, POLISH};
 
     const FIXTURE: &str = include_str!("../../tests/fixtures/wiktionary.jsonl");
 
@@ -329,10 +329,11 @@ mod tests {
     const RU: &str = include_str!("../../tests/fixtures/wiktionary-ru.jsonl");
 
     const NL: &str = include_str!("../../tests/fixtures/wiktionary-nl.jsonl");
-    const NATIVE: [(&str, &str); 4] = [(FR, "fr"), (DE, "de"), (RU, "ru"), (NL, "nl")];
+    const PL: &str = include_str!("../../tests/fixtures/wiktionary-pl.jsonl");
+    const NATIVE: [(&str, &str); 5] = [(FR, "fr"), (DE, "de"), (RU, "ru"), (NL, "nl"), (PL, "pl")];
 
     fn native(data: &str, code: &str, entry_forms: bool) -> Scan {
-        let names = ["ru", "nl"].contains(&code);
+        let names = ["ru", "nl", "pl"].contains(&code);
         scan_lines(data.as_bytes(), code, entry_forms, names).unwrap()
     }
 
@@ -487,5 +488,13 @@ mod tests {
         ));
         assert!(linked(&DUTCH, NL, "computersysteem", "systeembeheer", true));
         drops_name_keeps_word(&DUTCH, NL, "Bangkokker", "systeembeheer");
+    }
+
+    #[test]
+    fn polish_inflections_come_from_the_forms_list() {
+        assert!(!linked(&POLISH, PL, "wprowadzanie", "wlewnik", false));
+        assert!(linked(&POLISH, PL, "wprowadzanie", "wlewnik", true));
+        drops_name_keeps_word(&POLISH, PL, "Ardenka", "wlewnik");
+        assert!(text_of(&native(PL, "pl", false), "Warszawa").is_empty());
     }
 }

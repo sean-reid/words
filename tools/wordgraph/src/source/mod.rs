@@ -1,4 +1,6 @@
-use crate::language::{DUTCH, ENGLISH, FRENCH, GERMAN, Language, RUSSIAN, SHUOWEN, TOKI_PONA};
+use crate::language::{
+    DUTCH, ENGLISH, FRENCH, GERMAN, Language, POLISH, RUSSIAN, SHUOWEN, TOKI_PONA,
+};
 use std::ops::Range;
 
 pub mod shuowen;
@@ -112,6 +114,13 @@ pub const SOURCES: &[Info] = &[
         id: "wiktionary-nl",
         name: "WikiWoordenboek (Dutch Wiktionary)",
         url: "https://nl.wiktionary.org/",
+        licence: "CC BY-SA 4.0",
+    },
+    Info {
+        lang: &POLISH,
+        id: "wiktionary-pl",
+        name: "Wikisłownik (Polish Wiktionary)",
+        url: "https://pl.wiktionary.org/",
         licence: "CC BY-SA 4.0",
     },
     Info {
