@@ -174,32 +174,32 @@ describe("publishDict", () => {
     }
     writeFileSync(join(dir, "meta.json"), JSON.stringify(listing));
     const started: string[] = [];
-    const files: string[] = [];
+    const scratch: string[] = [];
     let settled = 0;
-    let readAfterFailure = false;
-    let failed = false;
+    let presentWhileInFlight = 0;
     const put = vi.fn(async (key: string, file: string) => {
       started.push(key);
-      files.push(file);
-      await new Promise((r) => setTimeout(r, key.endsWith("003.bin") ? 5 : 30));
-      if (key.endsWith("003.bin")) {
-        failed = true;
-        settled++;
-        throw new Error("boom");
-      }
-      if (failed) readAfterFailure = existsSync(file);
+      if (file.includes("defs-")) scratch.push(file);
+      const delay = key.endsWith("005.bin")
+        ? 5
+        : key.endsWith("000.bin")
+          ? 15
+          : 30;
+      await new Promise((r) => setTimeout(r, delay));
+      if (existsSync(file)) presentWhileInFlight++;
       settled++;
+      if (key.endsWith("005.bin")) throw new Error("first in time");
+      if (key.endsWith("000.bin")) throw new Error("first in worker order");
     });
     await expect(publishDict(dir, "demo", VERSION, {}, put)).rejects.toThrow(
-      "boom",
+      "first in time",
     );
-    expect(started.length).toBeLessThanOrEqual(16);
+    expect(started).toHaveLength(8);
     expect(started.some((k) => k.endsWith("meta.json"))).toBe(false);
-    expect(settled).toBe(started.length);
-    expect(readAfterFailure).toBe(true);
-    expect(
-      files.filter((f) => f.includes("defs-") && existsSync(f)),
-    ).toHaveLength(0);
+    expect(settled).toBe(8);
+    expect(scratch.length).toBeGreaterThan(0);
+    expect(presentWhileInFlight).toBe(8);
+    expect(scratch.filter((f) => existsSync(f))).toHaveLength(0);
   });
 
   const bad: [string, () => string, string, string][] = [

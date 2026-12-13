@@ -118,21 +118,18 @@ export async function publishDict(
   };
   try {
     const queue = [...uploads];
-    let failed = false;
+    let failure;
     const worker = async () => {
-      for (let u = queue.shift(); u && !failed; u = queue.shift()) {
+      for (let u = queue.shift(); u && !failure; u = queue.shift()) {
         await upload(u).catch((e) => {
-          failed = true;
+          failure ??= { error: e };
           throw e;
         });
       }
     };
     const width = opts.local ? 1 : PARALLEL;
-    const done = await Promise.allSettled(
-      Array.from({ length: width }, worker),
-    );
-    const error = done.find((r) => r.status === "rejected");
-    if (error) throw error.reason;
+    await Promise.allSettled(Array.from({ length: width }, worker));
+    if (failure) throw failure.error;
     await upload(metaUpload);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
