@@ -3,16 +3,17 @@ mod tarball;
 
 use super::Entry;
 use anyhow::{Context, Result, bail};
-use clause::{Reference, Role};
+use clause::Reference;
 use flate2::read::GzDecoder;
 use serde::Deserialize;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::io::BufReader;
 use std::path::Path;
 
 pub struct Shuowen {
     pub entries: Vec<Entry>,
-    /// For each entry, the characters its formulae name, kept out of the definition text.
+    /// For each entry, the characters its formulae name, kept out of the definition text. Nothing
+    /// writes these to the output yet.
     pub structure: Vec<Vec<Reference>>,
 }
 
@@ -96,10 +97,8 @@ fn build(mut chars: Vec<Character>) -> Shuowen {
 struct Counts {
     heads: usize,
     variants: usize,
-    gloss_chars: usize,
     gloss_edges: usize,
     all_edges: usize,
-    refs: BTreeMap<Role, usize>,
 }
 
 fn counts(out: &Shuowen) -> Counts {
@@ -121,18 +120,14 @@ fn counts(out: &Shuowen) -> Counts {
     let mut resolve = |ch: char| node.get(&*ch.encode_utf8(&mut buf)).copied();
     let mut gloss: HashSet<(usize, usize)> = HashSet::new();
     let mut all: HashSet<(usize, usize)> = HashSet::new();
-    let mut gloss_chars = 0;
-    let mut by_role: BTreeMap<Role, usize> = BTreeMap::new();
     for (e, s) in out.entries.iter().zip(&out.structure) {
         let v = node[e.headwords[0].as_str()];
         for ch in e.text.chars().filter(|c| c.is_alphabetic()) {
-            gloss_chars += 1;
             if let Some(u) = resolve(ch) {
                 gloss.insert((u, v));
             }
         }
         for r in s {
-            *by_role.entry(r.role).or_default() += 1;
             if let Some(u) = resolve(r.ch) {
                 all.insert((u, v));
             }
@@ -142,32 +137,29 @@ fn counts(out: &Shuowen) -> Counts {
     Counts {
         heads,
         variants,
-        gloss_chars,
         gloss_edges: gloss.len(),
         all_edges: all.len(),
-        refs: by_role,
     }
 }
 
 fn report(out: &Shuowen, malformed: usize) {
     let c = counts(out);
     eprintln!(
-        "shuowen: {} entries, {} headwords, {} variants, {} gloss characters, {} malformed files skipped",
+        "shuowen: {} entries, {} headwords, {} variants, {malformed} malformed files skipped",
         out.entries.len(),
         c.heads,
         c.variants,
-        c.gloss_chars,
-        malformed
     );
     eprintln!(
-        "shuowen: {} edges from glosses, {} with structural references; references {:?}",
-        c.gloss_edges, c.all_edges, c.refs
+        "shuowen: {} edges from glosses, {} with structural references",
+        c.gloss_edges, c.all_edges
     );
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clause::Role;
 
     fn fixture() -> std::path::PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shuowen-mini.tar.gz")
@@ -264,10 +256,24 @@ mod tests {
     }
 
     #[test]
-    fn missing_file_and_empty_archive_error() {
+    fn missing_file_errors_and_data_files_are_matched_by_path() {
         assert!(parse(&fixture().with_extension("nope")).is_err());
         assert!(!is_data_file("shuowen-master/README.md"));
         assert!(!is_data_file("shuowen-master/doc/x.json"));
         assert!(is_data_file("shuowen-master/data/7.json"));
+    }
+
+    #[test]
+    fn an_archive_without_data_files_errors() {
+        use flate2::{Compression, write::GzEncoder};
+        use std::io::Write;
+        let path =
+            std::env::temp_dir().join(format!("wordgraph-shuowen-{}.tgz", std::process::id()));
+        let mut gz = GzEncoder::new(std::fs::File::create(&path).unwrap(), Compression::fast());
+        gz.write_all(&[0u8; 1024]).unwrap();
+        gz.finish().unwrap();
+        let err = parse(&path).err().unwrap().to_string();
+        std::fs::remove_file(&path).unwrap();
+        assert!(err.contains("no data/*.json"), "{err}");
     }
 }
