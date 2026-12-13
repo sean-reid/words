@@ -145,7 +145,8 @@ export async function handleData(
   );
   if (plain) {
     const cached = await caches.default.match(cacheKey);
-    if (cached) return revive(cached);
+    const hit = cached && revive(cached, wantsGzip);
+    if (hit) return hit;
   }
 
   let range: ByteRange | undefined;
@@ -218,13 +219,33 @@ export async function handleData(
     : obj.body;
   if (!plain) return new Response(body, init);
   const [served, kept] = body.tee();
-  ctx.waitUntil(caches.default.put(cacheKey, new Response(kept, init)));
+  ctx.waitUntil(
+    caches.default.put(cacheKey, new Response(kept, cacheInit(init))),
+  );
   return new Response(served, init);
 }
 
-const revive = (cached: Response) =>
-  new Response(cached.body, {
+const MARKER = "x-words-encoding";
+
+function cacheInit(init: ResponseInit): ResponseInit {
+  const headers = new Headers(init.headers);
+  if (headers.get("content-encoding") !== STORED) return init;
+  headers.delete("content-encoding");
+  headers.set(MARKER, STORED);
+  return { status: init.status, headers };
+}
+
+function revive(cached: Response, wantsGzip: boolean): Response | null {
+  const headers = new Headers(cached.headers);
+  const marked = headers.get(MARKER) === STORED;
+  if (marked && !wantsGzip) return null;
+  if (!marked)
+    return new Response(cached.body, { status: cached.status, headers });
+  headers.delete(MARKER);
+  headers.set("content-encoding", STORED);
+  return new Response(cached.body, {
     status: cached.status,
-    headers: cached.headers,
-    ...(cached.headers.has("content-encoding") && { encodeBody: "manual" }),
+    headers,
+    encodeBody: "manual",
   });
+}

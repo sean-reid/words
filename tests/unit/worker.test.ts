@@ -597,3 +597,87 @@ describe("/data cache with a stored gzip object", () => {
     expect(res.status).toBe(304);
   });
 });
+
+describe("/data when the cache drops content-encoding on put", () => {
+  const key = `${version}/webster-1913/stripped.bin`;
+  const path = `/data/${key}`;
+  const gz = { "accept-encoding": "gzip" };
+  const entries = new Map<string, { body: Uint8Array; headers: Headers }>();
+  let real: PropertyDescriptor | undefined;
+
+  const fake = {
+    async match(req: Request) {
+      const hit = entries.get(req.url);
+      return hit
+        ? new Response(hit.body, { status: 200, headers: hit.headers })
+        : undefined;
+    },
+    async put(req: Request, res: Response) {
+      const headers = new Headers(res.headers);
+      headers.delete("content-encoding");
+      entries.set(req.url, { body: await bytes(res), headers });
+    },
+  };
+
+  beforeAll(async () => {
+    real = Object.getOwnPropertyDescriptor(globalThis, "caches");
+    Object.defineProperty(globalThis, "caches", {
+      value: { default: fake },
+      configurable: true,
+    });
+    await env.DATA.put(key, packed, {
+      httpMetadata: { contentEncoding: "gzip" },
+    });
+  });
+
+  afterAll(() => {
+    Object.defineProperty(globalThis, "caches", real!);
+  });
+
+  it("serves a cache hit gzipped to a gzip client", async () => {
+    const cold = await call(path, { headers: gz });
+    expect(await bytes(cold)).toEqual(packed);
+    await settle();
+    expect(entries.size).toBe(1);
+    const stored = [...entries.values()][0]!;
+    expect(stored.headers.get("content-encoding")).toBeNull();
+    expect(stored.body).toEqual(packed);
+
+    await env.DATA.delete(key);
+    try {
+      const warm = await call(path, { headers: gz });
+      expect(warm.status).toBe(200);
+      expect(warm.headers.get("content-encoding")).toBe("gzip");
+      expect(warm.headers.get("x-words-encoding")).toBeNull();
+      expect(warm.headers.get("vary")).toBe("Accept-Encoding");
+      expect(warm.headers.get("content-type")).toBe("application/octet-stream");
+      expect(await bytes(warm)).toEqual(packed);
+    } finally {
+      await env.DATA.put(key, packed, {
+        httpMetadata: { contentEncoding: "gzip" },
+      });
+    }
+  });
+
+  it("never gives the marked entry to a client that does not accept gzip", async () => {
+    const res = await call(path);
+    expect(res.headers.get("content-encoding")).toBeNull();
+    expect(res.headers.get("x-words-encoding")).toBeNull();
+    expect(await bytes(res)).toEqual(unpacked);
+    await settle();
+    const second = await call(path);
+    expect(second.headers.get("content-encoding")).toBeNull();
+    expect(await bytes(second)).toEqual(unpacked);
+  });
+
+  it("refuses a marked entry found under the identity key", async () => {
+    const identityKey = [...entries.keys()].find((k) =>
+      k.endsWith("identity"),
+    )!;
+    const gzipKey = [...entries.keys()].find((k) => k.endsWith("ae=gzip"))!;
+    entries.set(identityKey, entries.get(gzipKey)!);
+    const res = await call(path);
+    expect(res.headers.get("content-encoding")).toBeNull();
+    expect(await bytes(res)).toEqual(unpacked);
+  });
+});
