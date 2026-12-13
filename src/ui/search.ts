@@ -1,4 +1,5 @@
 import type { Words } from "../data/format";
+import { spellings } from "../data/lookup";
 
 export interface SearchContext {
   words: Words;
@@ -11,7 +12,7 @@ let serial = 0;
 export function suggest(words: Words, text: string): number[] {
   const q = text.trim();
   if (!q) return [];
-  const forms = q === q.toLowerCase() ? [q] : [q, q.toLowerCase()];
+  const forms = spellings(q);
   const seen = new Set<number>();
   for (const f of forms) {
     const exact = words.find(f);

@@ -1,4 +1,5 @@
 import "../ui/word.css";
+import { findWord } from "../data/lookup";
 import { createMap, type MapData, type MapView } from "../map";
 import { dictHref, wordHref } from "../ui/context";
 import { attachPath } from "../ui/path";
@@ -141,7 +142,7 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
       return;
     }
     const close = () => host.leave(dictHref(dict));
-    const id = data.words.find(r.word);
+    const id = findWord(data.words, r.word);
     if (id < 0) {
       renderMissing(host.word, dict, r.word, close);
     } else {

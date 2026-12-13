@@ -73,6 +73,7 @@ struct Scan {
 /// entries of `lang` (the edition's own language, matched on `lang_code`; a line without one is kept).
 /// Returns the entries and the (form, base) pairs from form-of and alt-of senses, sorted and unique;
 /// with `entry_forms`, also the single-word entries of each lemma's `forms` list.
+/// With `lang.capital_names`, entries whose headword is capitalised are dropped as proper names.
 /// Unparseable lines are skipped and counted on stderr.
 pub fn parse(
     input: &Path,
@@ -85,6 +86,7 @@ pub fn parse(
         BufReader::with_capacity(1 << 20, file),
         lang.code,
         entry_forms,
+        lang.capital_names,
     )?;
     eprintln!(
         "wiktionary: {} entries, {} form pairs, {} malformed lines skipped",
@@ -95,7 +97,12 @@ pub fn parse(
     Ok((scan.entries, scan.forms))
 }
 
-fn scan_lines(mut reader: impl BufRead, code: &str, entry_forms: bool) -> anyhow::Result<Scan> {
+fn scan_lines(
+    mut reader: impl BufRead,
+    code: &str,
+    entry_forms: bool,
+    capital_names: bool,
+) -> anyhow::Result<Scan> {
     let mut scan = Scan {
         entries: Vec::new(),
         forms: Vec::new(),
@@ -111,7 +118,7 @@ fn scan_lines(mut reader: impl BufRead, code: &str, entry_forms: bool) -> anyhow
             continue;
         }
         match serde_json::from_slice::<Line>(&buf) {
-            Ok(line) => absorb(&mut scan, line, code, entry_forms),
+            Ok(line) => absorb(&mut scan, line, code, entry_forms, capital_names),
             Err(_) => scan.malformed += 1,
         }
     }
@@ -124,11 +131,14 @@ fn is_plain_word(w: &str) -> bool {
     !w.is_empty() && w.chars().all(char::is_alphabetic)
 }
 
-fn absorb(scan: &mut Scan, line: Line, code: &str, entry_forms: bool) {
+fn absorb(scan: &mut Scan, line: Line, code: &str, entry_forms: bool, capital_names: bool) {
     if (!line.lang_code.is_empty() && line.lang_code != code) || line.word.is_empty() {
         return;
     }
     if SKIPPED_POS.contains(&line.pos.as_str()) || !is_plain_word(&line.word) {
+        return;
+    }
+    if capital_names && line.word.chars().next().is_some_and(char::is_uppercase) {
         return;
     }
     let mut text = String::new();
@@ -185,7 +195,7 @@ mod tests {
     const FIXTURE: &str = include_str!("../../tests/fixtures/wiktionary.jsonl");
 
     fn fixture() -> Scan {
-        scan_lines(FIXTURE.as_bytes(), "en", false).unwrap()
+        scan_lines(FIXTURE.as_bytes(), "en", false, false).unwrap()
     }
 
     fn text_of<'a>(s: &'a Scan, w: &str) -> Vec<&'a str> {
@@ -298,7 +308,7 @@ mod tests {
     #[test]
     fn invalid_utf8_counts_as_malformed() {
         let data = b"{\"word\": \"a\", \"pos\": \"noun\", \"senses\": [{\"glosses\": [\"x\"]}]}\n\xff\xfe\n{\"word\": \"b\", \"pos\": \"noun\", \"senses\": [{\"glosses\": [\"y\"]}]}\n";
-        let s = scan_lines(&data[..], "en", false).unwrap();
+        let s = scan_lines(&data[..], "en", false, false).unwrap();
         assert_eq!(s.malformed, 1);
         assert_eq!(s.entries.len(), 2);
     }
@@ -309,7 +319,7 @@ mod tests {
     const RU: &str = include_str!("../../tests/fixtures/wiktionary-ru.jsonl");
 
     fn native(data: &str, code: &str, entry_forms: bool) -> Scan {
-        scan_lines(data.as_bytes(), code, entry_forms).unwrap()
+        scan_lines(data.as_bytes(), code, entry_forms, code == "ru").unwrap()
     }
 
     fn has_pair(s: &Scan, form: &str, base: &str) -> bool {
@@ -387,6 +397,15 @@ mod tests {
                 .iter()
                 .any(|(f, _)| f == "accueils")
         );
+    }
+
+    #[test]
+    fn russian_drops_capitalised_headwords_as_names() {
+        let s = native(RU, "ru", false);
+        assert!(text_of(&s, "Иван").is_empty());
+        assert!(!text_of(&s, "да").is_empty());
+        let s = scan_lines(RU.as_bytes(), "ru", false, false).unwrap();
+        assert!(!text_of(&s, "Иван").is_empty());
     }
 
     #[test]

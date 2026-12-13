@@ -65,7 +65,7 @@ jobs:
           - id: wiktionary-ru
             url: https://kaikki.org/ruwiktionary/raw-wiktextract-data.jsonl.gz
             cached: false
-            min_nodes: 320000
+            min_nodes: 280000
           - id: toki-pona
             url: https://raw.githubusercontent.com/lipu-linku/sona/b1c75625c086757e79445c6b8d050eca05edd90b/words/translations/tok/definition.toml
             sha256: 83cb0ea14e917fcf8396e9450cf8798fa507fd5954f6dee3d29310bea1949f06
