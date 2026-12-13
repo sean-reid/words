@@ -6,7 +6,9 @@ afterEach(() => {
 });
 
 async function setup(load: () => Promise<unknown>) {
-  const fn = vi.fn((_font: string, _text: string) => load());
+  const fn = vi.fn<(font: string, text: string) => Promise<unknown>>(() =>
+    load(),
+  );
   vi.stubGlobal("document", { fonts: { load: fn } });
   const { requestRareHan } = await import("../../src/map/rare-han");
   return { fn, requestRareHan };
