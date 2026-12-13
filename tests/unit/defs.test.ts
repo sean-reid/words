@@ -322,11 +322,14 @@ describe("the loader and definition shards", () => {
         const fetcher = (async (url: string) => {
           if (url.endsWith("/meta.json")) return Response.json(meta);
           if (!/defs\/00\d\.bin$/.test(url)) return fetch(url);
-          return new Response(file(n, 0, 4, [0, 0, 0, 0, 0]));
+          return new Response(
+            file(n, 0, n, [0, ...Array.from({ length: n }, () => 0)]),
+          );
         }) as typeof fetch;
         const data = await createLoader(bucket.base, fetcher).dataset(
           "webster-1913",
         );
+        // The stub covers every node, so only the first-node check can refuse it.
         expect(await data.definitions!(n - 1)).toBeNull();
       } finally {
         await bucket.close();
