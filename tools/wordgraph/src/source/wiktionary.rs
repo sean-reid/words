@@ -486,6 +486,16 @@ mod tests {
     }
 
     #[test]
+    fn the_new_editions_keep_only_their_own_language() {
+        for (data, code) in [(NL, "nl"), (PL, "pl"), (CS, "cs"), (EL, "el")] {
+            assert!(!native(data, code, false).entries.is_empty());
+            let other = native(data, "en", true);
+            assert!(other.entries.is_empty() && other.forms.is_empty(), "{code}");
+            assert_eq!(other.malformed, 0);
+        }
+    }
+
+    #[test]
     fn dutch_plurals_link_through_form_of_entries_and_the_forms_list() {
         let s = native(NL, "nl", false);
         assert!(has_pair(&s, "computersystemen", "computersysteem"));
@@ -497,6 +507,16 @@ mod tests {
             false
         ));
         assert!(linked(&DUTCH, NL, "computersysteem", "systeembeheer", true));
+        assert!(!has_pair(
+            &native(NL, "nl", false),
+            "computersysteempje",
+            "computersysteem"
+        ));
+        assert!(has_pair(
+            &native(NL, "nl", true),
+            "computersysteempje",
+            "computersysteem"
+        ));
         drops_name_keeps_word(&DUTCH, NL, "Bangkokker", "systeembeheer");
     }
 
