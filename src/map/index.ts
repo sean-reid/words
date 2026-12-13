@@ -13,6 +13,7 @@ import {
   toData,
   toScreen,
 } from "./geometry";
+import { layoutCaptions, spreadRadii } from "./captions";
 import { attachInput } from "./input";
 import { NEIGHBOURHOOD_CAP, neighbourhood, rankOf } from "./neighbourhood";
 import { type Palette, type Renderer, type Rgb, createRenderer } from "./gl";
@@ -44,8 +45,6 @@ export interface MapView {
   destroy(): void;
 }
 
-const CAPTIONS = ["CORE", "KERNEL", "USED", "NEVER USED", "UNREACHABLE"];
-const CAPTION_ANGLE = [0.42, 0.3, 0.18, 0.06, 0.52];
 const FUNCTION_WORD = 8;
 const U16 = 65535;
 const GRID_LIMIT = 15000;
@@ -190,33 +189,26 @@ export function createMap(
     const collider = new Collider(width, height);
     const [cx, cy] = toScreen(view, width, height, 0.5, 0.5);
 
+    const rings = spreadRadii(rules, k);
     ctx.lineWidth = 1;
     ctx.strokeStyle = css.rule;
-    for (const { r } of rules) {
+    for (const { r } of rings) {
       ctx.beginPath();
-      ctx.arc(cx, cy, r * k, 0, 2 * Math.PI);
+      ctx.arc(cx, cy, r, 0, 2 * Math.PI);
       ctx.stroke();
     }
 
     ctx.font = `500 ${compact ? 9 : 10.5}px ${css.mono}`;
     ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
     ctx.fillStyle = css.soft;
-    for (const { band, r } of rules) {
-      const text = CAPTIONS[band]!;
-      const a = -Math.PI * CAPTION_ANGLE[band]!;
-      const w = ctx.measureText(text).width;
-      const px = cx + r * k * Math.cos(a);
-      const py = cy + r * k * Math.sin(a);
-      const right = px + 6 + w < width - 4;
-      const left = Math.max(
-        4,
-        Math.min(width - 4 - w, right ? px + 6 : px - 6 - w),
-      );
-      if (collider.place({ x: left + w / 2, y: py, w, h: 12 })) {
-        ctx.textAlign = "left";
-        ctx.fillText(text, left, py);
-      }
-    }
+    const captions = layoutCaptions(
+      rings,
+      { cx, cy, width, height },
+      (t) => ctx.measureText(t).width,
+      collider,
+    );
+    for (const c of captions) ctx.fillText(c.text, c.left, c.y);
 
     ctx.textAlign = "center";
     ctx.lineJoin = "round";
