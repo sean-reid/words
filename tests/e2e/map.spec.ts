@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { decodeGraph, decodeLayout, decodeWords } from "../../src/data/format";
+import { shortestPath } from "../../src/graph/path";
 import { mapData } from "./fixtures/data-dir";
 
 const out = join(mapData, "mini");
@@ -179,6 +180,35 @@ test.describe("map", () => {
       await expect.poll(() => lineShare(page, segs)).toBe(0);
       expect((await picks(page)).at(-1)).toBeNull();
       await page.screenshot({ path: info.outputPath(`map-${w}.png`) });
+    });
+  }
+
+  for (const [w, h] of sizes) {
+    test(`draws a path in the accent colour and clears it at ${w}px`, async ({
+      page,
+    }, info) => {
+      await page.setViewportSize({ width: w, height: h });
+      await open(page);
+      const route = shortestPath(
+        graph,
+        words.find("light"),
+        words.find("moon"),
+      );
+      expect(route!.length).toBeGreaterThan(2);
+      const segs = route!
+        .slice(1)
+        .map((id, i): [Pt, Pt] => [
+          home({ w, h }, route![i]!),
+          home({ w, h }, id),
+        ]);
+      expect(await lineShare(page, segs)).toBe(0);
+
+      await page.evaluate((ids) => window.demo.map.showPath(ids), route!);
+      await expect.poll(() => lineShare(page, segs)).toBeGreaterThan(0.9);
+      await page.screenshot({ path: info.outputPath(`path-${w}.png`) });
+
+      await page.evaluate(() => window.demo.map.showPath(null));
+      await expect.poll(() => lineShare(page, segs)).toBe(0);
     });
   }
 

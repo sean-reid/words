@@ -1,5 +1,11 @@
 export const NEIGHBOURHOOD_CAP = 5000;
 
+export function capNote(total: number, cap = NEIGHBOURHOOD_CAP): string | null {
+  return total > cap
+    ? `The map shows ${cap.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} neighbours.`
+    : null;
+}
+
 export interface Adjacency {
   order: Uint32Array;
   outOff: Uint32Array;

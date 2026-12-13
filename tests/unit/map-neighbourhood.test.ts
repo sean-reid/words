@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { decodeGraph } from "../../src/data/format";
 import {
   NEIGHBOURHOOD_CAP,
+  capNote,
   neighbourhood,
   rankOf,
 } from "../../src/map/neighbourhood";
@@ -70,5 +71,17 @@ describe("neighbourhood", () => {
     const g = graph(3, [[1, 2]]);
     const order = Uint32Array.from([0, 1, 2]);
     expect(neighbourhood({ ...g, order }, rankOf(order), 0)).toEqual([]);
+  });
+});
+
+describe("capNote", () => {
+  it("is silent at or under the cap", () => {
+    expect(capNote(NEIGHBOURHOOD_CAP)).toBeNull();
+    expect(capNote(3)).toBeNull();
+  });
+
+  it("states the cap and the real count", () => {
+    expect(capNote(12431)).toBe("The map shows 5,000 of 12,431 neighbours.");
+    expect(capNote(11, 10)).toBe("The map shows 10 of 11 neighbours.");
   });
 });
