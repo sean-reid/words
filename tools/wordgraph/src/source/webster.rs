@@ -107,9 +107,19 @@ fn definition_text(lines: &[&str]) -> String {
         && let Some(p) = paras.first()
     {
         let joined = p.join(" ");
-        let after = match joined.rfind(']') {
-            Some(i) => &joined[i + 1..],
-            None => joined.split_once(' ').map_or("", |(_, r)| r),
+        let after = match (joined.rfind(']'), joined.find("Etym:")) {
+            (Some(i), _) => &joined[i + 1..],
+            (None, Some(e)) => {
+                let rest = joined[e + 5..].trim_start();
+                match rest
+                    .strip_prefix('(')
+                    .and_then(|r| r.find(')').map(|j| &r[j + 1..]))
+                {
+                    Some(r) => r,
+                    None => rest,
+                }
+            }
+            (None, None) => joined.split_once(' ').map_or("", |(_, r)| r),
         };
         out.push_str(after);
     }
@@ -142,11 +152,14 @@ fn clean(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut depth_sq = 0u32;
     let mut in_quote = false;
+    let mut prev = ' ';
     for c in s.chars() {
+        let opens = matches!(prev, ' ' | '(' | ';' | ',' | ':');
+        prev = c;
         match c {
             '[' => depth_sq += 1,
             ']' => depth_sq = depth_sq.saturating_sub(1),
-            '"' if depth_sq == 0 => in_quote = !in_quote,
+            '"' if depth_sq == 0 && (in_quote || opens) => in_quote = !in_quote,
             _ if depth_sq == 0 && !in_quote => out.push(c),
             _ => {}
         }
@@ -206,5 +219,27 @@ mod tests {
         let e = parse("A PER SE\nA per se Etym: (L. per se), one preeminent; a nonesuch.\n");
         assert_eq!(e[0].headwords, vec!["a per se"]);
         assert!(e[0].text.contains("one preeminent"));
+        assert!(!e[0].text.contains("per se"));
+        assert!(!e[0].text.contains("L."));
+    }
+
+    #[test]
+    fn reads_crlf_text_the_same() {
+        let lf = parse(SAMPLE);
+        let crlf = parse(&SAMPLE.replace('\n', "\r\n"));
+        assert_eq!(lf.len(), crlf.len());
+        for (a, b) in lf.iter().zip(&crlf) {
+            assert_eq!(a.headwords, b.headwords);
+            assert_eq!(
+                a.text.split_whitespace().collect::<Vec<_>>(),
+                b.text.split_whitespace().collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
+    fn an_inch_mark_does_not_open_a_quotation() {
+        let e = parse("SPAN\nSpan, n.\n\nDefn: A measure of 9\" or more; the reach of a hand.\n");
+        assert!(e[0].text.contains("reach of a hand"));
     }
 }
