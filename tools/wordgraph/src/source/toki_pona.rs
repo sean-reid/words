@@ -32,13 +32,13 @@ fn parse_str(text: &str) -> anyhow::Result<Vec<Entry>> {
     let known: HashSet<&str> = table.keys().map(String::as_str).collect();
     Ok(table
         .iter()
-        .map(|(word, def)| Entry {
-            headwords: vec![word.clone()],
-            text: if is_toki_pona(def, &known) {
+        .map(|(word, def)| {
+            let text = if is_toki_pona(def, &known) {
                 def.clone()
             } else {
                 String::new()
-            },
+            };
+            Entry::new(vec![word.clone()], text)
         })
         .collect())
 }

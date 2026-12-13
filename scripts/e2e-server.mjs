@@ -8,6 +8,7 @@ const VERSION = "2026-01-01.1";
 const SOURCES = [
   ["webster-1913", "tools/wordgraph/tests/fixtures/webster-mini.txt"],
   ["shuowen", "tools/wordgraph/tests/fixtures/shuowen-mini.tar.gz"],
+  ["wordnet", "tools/wordgraph/tests/fixtures/wordnet-senses"],
 ];
 const BIN = "tools/wordgraph/target/release/wordgraph";
 

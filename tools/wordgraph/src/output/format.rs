@@ -39,8 +39,20 @@
 //! the clause itself, not its characters), 4 variant (古文X). A reading is a code point when
 //! it is one character and a phrase otherwise.
 //!
-//! `meta.json`: format, source id, name, url and licence, the counts and summary
-//! statistics, `bands` (nodes per band) and `files`, each with its bytes, gzip size and
+//! `defs/000.bin`, `defs/001.bin`, ..., magic `WGD1`, written for every dictionary, one file
+//! per `defs_shard` consecutive node ids (the `meta.json` field). After the magic come u32 n,
+//! the node count of the dictionary, u32 first, the id of the file's first node, and u32 count,
+//! the nodes in the file (`defs_shard`, fewer in the last). Then a varint number of parts of
+//! speech, each a varint length and UTF-8 bytes. Then for each node in id order a varint sense
+//! count, and per sense: a varint part of speech (0 none, else 1 + its index in the table), a
+//! varint byte length and the UTF-8 text, a varint link count, and per link a varint gap from
+//! the end of the previous link (from 0 for the first), a varint byte length and a varint node
+//! id. A link marks a run of the text that gave the edge from that node to this one in
+//! graph.bin; function words and the word itself are not linked. Offsets are bytes of the sense
+//! text and lie on character boundaries.
+//!
+//! `meta.json`: format, source id, name, url and licence, the counts and summary statistics,
+//! `defs_shard`, `bands` (nodes per band) and `files`, each with its bytes, gzip size and
 //! sha256.
 
 use crate::graph::Graph;
@@ -79,7 +91,7 @@ pub fn varint(out: &mut Vec<u8>, mut x: u32) {
     out.push(x as u8);
 }
 
-fn header(magic: &[u8; 4], n: usize) -> Vec<u8> {
+pub(super) fn header(magic: &[u8; 4], n: usize) -> Vec<u8> {
     let mut b = magic.to_vec();
     b.extend_from_slice(&(n as u32).to_le_bytes());
     b

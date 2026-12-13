@@ -19,7 +19,10 @@ describe.skipIf(!out)("the loader against the wordgraph fixture", () => {
     const data = await loader.dataset("webster-1913", (p) => seen.push(p));
     const meta = JSON.parse(readFileSync(join(out!, "meta.json"), "utf8"));
     const total = meta.files
-      .filter((f: { file: string }) => f.file.endsWith(".bin"))
+      .filter(
+        (f: { file: string }) =>
+          f.file.endsWith(".bin") && !f.file.startsWith("defs/"),
+      )
       .reduce((s: number, f: { bytes: number }) => s + f.bytes, 0);
     expect(data.words.n).toBe(meta.nodes);
     expect(data.graph.m).toBe(meta.edges);

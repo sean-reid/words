@@ -9,6 +9,7 @@ import {
   decodeStructure,
   decodeWords,
 } from "../data/format";
+import type { DefSense, Definitions } from "../data/defs";
 
 export interface DictSummary {
   id: string;
@@ -57,6 +58,7 @@ export interface Meta {
   weak_components: number;
   islands: string[][];
   files: FileInfo[];
+  defs_shard?: number;
 }
 
 export type Layout = ReturnType<typeof decodeLayout>;
@@ -69,6 +71,7 @@ export interface Dataset {
   metrics: Metrics;
   layout: Layout;
   structure?: () => Promise<Structure | null>;
+  definitions?: (id: number) => Promise<DefSense[] | null>;
 }
 
 export interface Progress {
@@ -77,6 +80,7 @@ export interface Progress {
 }
 
 const STRUCTURE = "structure.bin";
+const shardFile = (i: number) => `defs/${String(i).padStart(3, "0")}.bin`;
 const BINARIES = ["words.bin", "graph.bin", "layout.bin", "metrics.bin"];
 
 export function createLoader(base = "/data", fetcher: typeof fetch = fetch) {
@@ -135,6 +139,7 @@ export function createLoader(base = "/data", fetcher: typeof fetch = fetch) {
   };
 
   const structures = new Map<string, Promise<Structure | null>>();
+  const shards = new Map<string, Promise<Definitions | null>>();
 
   const loadIndex = (): Promise<Index> => {
     index ??= get(`${base}/latest.json`)
@@ -196,10 +201,50 @@ export function createLoader(base = "/data", fetcher: typeof fetch = fetch) {
                 }
               })
           : undefined;
+        const size = meta.defs_shard;
+        const listed = new Set(meta.files.map((f) => f.file));
+        const definitions =
+          size && size > 0
+            ? async (node: number): Promise<DefSense[] | null> => {
+                const index = Math.floor(node / size);
+                if (!listed.has(shardFile(index))) return null;
+                const shard = await remember(
+                  shards,
+                  `${id}/${index}`,
+                  async () => {
+                    try {
+                      const [buf, { decodeDefs }] = await Promise.all([
+                        download(
+                          `${base}/${idx.version}/${id}/${shardFile(index)}`,
+                          () => {},
+                        ),
+                        import("../data/defs"),
+                      ]);
+                      const decoded = decodeDefs(buf, words.n);
+                      if (decoded.first !== index * size) {
+                        throw new Error(
+                          `${shardFile(index)} starts at ${decoded.first}`,
+                        );
+                      }
+                      return decoded;
+                    } catch {
+                      shards.delete(`${id}/${index}`);
+                      return null;
+                    }
+                  },
+                );
+                try {
+                  return shard ? shard.senses(node) : null;
+                } catch {
+                  return null;
+                }
+              }
+            : undefined;
         return {
           dict,
           meta,
           structure,
+          definitions,
           words,
           graph: decodeGraph(g!),
           layout: decodeLayout(l!),

@@ -118,6 +118,11 @@ const LICENCE_LINKS: Record<string, string> = {
     "https://wordnet.princeton.edu/license-and-commercial-use",
 };
 
+const NOTICES: Record<string, string> = {
+  "WordNet 3.1 licence":
+    "WordNet 3.1 Copyright 2011 by Princeton University. All rights reserved.",
+};
+
 function licenceLine(meta: Meta): string {
   const link = LICENCE_LINKS[meta.licence];
   const name = link
@@ -126,7 +131,8 @@ function licenceLine(meta: Meta): string {
   if (meta.licence === "CC BY-SA 4.0") {
     return `Derived from ${esc(meta.name)} by its contributors, under ${name}.`;
   }
-  return `Licence: ${name}.`;
+  const notice = NOTICES[meta.licence];
+  return `${notice ? `${esc(notice)} ` : ""}Licence: ${name}.`;
 }
 
 function webUrl(raw: string): URL | null {

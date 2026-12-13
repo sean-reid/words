@@ -182,6 +182,8 @@ pub struct Token<'a> {
     pub word: &'a str,
     /// The word opens the text, a line, or a sentence.
     pub starts_sentence: bool,
+    /// Byte range of the text the token was read from.
+    pub span: (usize, usize),
 }
 
 impl Token<'_> {
@@ -246,7 +248,10 @@ pub fn tokens<'a>(text: &'a str, is_word: impl Fn(&str) -> bool) -> Vec<Token<'a
         prev_abbrev = !drop && (letters == 1 || letters <= 4 && !is_word(&lower));
         if negation && let Some(prev) = out.last_mut() {
             match negated(prev.word) {
-                Some(base) => prev.word = base,
+                Some(base) => {
+                    prev.word = base;
+                    prev.span.1 = e;
+                }
                 None => {
                     out.pop();
                 }
@@ -255,6 +260,7 @@ pub fn tokens<'a>(text: &'a str, is_word: impl Fn(&str) -> bool) -> Vec<Token<'a
             out.push(Token {
                 word,
                 starts_sentence,
+                span: (s, e),
             });
         }
         starts_sentence = false;
@@ -295,6 +301,7 @@ mod tests {
             l.resolve(&Token {
                 word: t,
                 starts_sentence: false,
+                span: (0, 0),
             })
             .map(|i| words[i as usize])
         };
@@ -315,6 +322,7 @@ mod tests {
         l.resolve(&Token {
             word: t,
             starts_sentence: false,
+            span: (0, 0),
         })
     }
 
@@ -372,6 +380,7 @@ mod tests {
         let called = Token {
             word: "called",
             starts_sentence: false,
+            span: (0, 0),
         };
         assert_eq!(l.resolve(&called).map(|i| words[i as usize]), Some("call"));
     }
@@ -513,6 +522,7 @@ mod tests {
             l.resolve(&Token {
                 word: w,
                 starts_sentence: start,
+                span: (0, 0),
             })
             .map(|i| words[i as usize])
         };

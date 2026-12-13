@@ -1,3 +1,4 @@
+import type { DefSense } from "../data/defs";
 import type { Graph, Metrics, Structure, Words } from "../data/format";
 
 export interface Dataset {
@@ -6,6 +7,7 @@ export interface Dataset {
   graph: Graph;
   metrics: Metrics;
   structure?: () => Promise<Structure | null>;
+  definitions?: (id: number) => Promise<DefSense[] | null>;
 }
 
 const segment = (s: string): string =>

@@ -1,3 +1,4 @@
+mod defs;
 mod format;
 mod structure;
 mod summary;
@@ -6,6 +7,7 @@ mod thumb;
 pub use format::Ref;
 pub use structure::{Named, resolve as resolve_structure, shuowen_refs};
 
+use crate::definitions::Definitions;
 use crate::graph::{BuildReport, Graph};
 use crate::source::Info;
 use flate2::{Compression, write::GzEncoder};
@@ -61,13 +63,14 @@ fn rank_order(pagerank: &[f64]) -> Vec<u32> {
 }
 
 /// `g` must have its ids in byte-wise word order. `structure` holds one reference list per node, for
-/// sources that have one.
+/// sources that have one, and `definitions` the senses of every node.
 pub fn run(
     g: &Graph,
     report: &BuildReport,
     info: &Info,
     outdir: &str,
     structure: Option<&[Vec<Ref>]>,
+    definitions: &Definitions,
 ) -> anyhow::Result<()> {
     let n = g.n();
     let a = summary::analyse(g, report, info.lang);
@@ -112,12 +115,19 @@ pub fn run(
         )?;
     }
 
+    let size = defs::shard_size(definitions);
+    std::fs::create_dir_all(format!("{outdir}/defs"))?;
+    for (name, bytes) in defs::shards(definitions, size) {
+        write(outdir, &name, &bytes, &mut files)?;
+    }
+
     let mut meta = serde_json::Map::new();
     meta.insert("format".into(), json!(1));
     meta.insert("id".into(), json!(info.id));
     meta.insert("name".into(), json!(info.name));
     meta.insert("url".into(), json!(info.url));
     meta.insert("licence".into(), json!(info.licence));
+    meta.insert("defs_shard".into(), json!(size));
     meta.extend(a.fields);
     meta.insert("files".into(), Value::Array(files));
     std::fs::write(

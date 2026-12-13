@@ -1,5 +1,6 @@
-use super::Entry;
+use super::{Entry, Sense};
 use anyhow::Context;
+use std::ops::Range;
 use std::path::Path;
 
 /// Reads the Project Gutenberg plain text of Webster's Unabridged Dictionary (1913), ebook 29765.
@@ -23,8 +24,13 @@ fn parse_text(text: &str) -> Vec<Entry> {
         .windows(2)
         .map(|w| {
             let headwords = split_headwords(lines[w[0]]);
-            let text = definition_text(&lines[w[0] + 1..w[1]]);
-            Entry { headwords, text }
+            let (text, senses, hidden) = definition_text(&lines[w[0] + 1..w[1]]);
+            Entry {
+                headwords,
+                text,
+                senses,
+                hidden,
+            }
         })
         .collect()
 }
@@ -91,7 +97,14 @@ fn is_sense_start(p: &str) -> bool {
     digits > 0 && p[digits..].starts_with(". ")
 }
 
-fn definition_text(lines: &[&str]) -> String {
+/// Marks the start of a sense in the text `clean` filters.
+const MARK: char = '\u{1}';
+
+/// Brackets a sub-sense letter such as the a of "(a)", which the display leaves out.
+const LETTER: char = '\u{2}';
+
+/// The cleaned definition and its senses, one per kept paragraph, without their list numbers.
+fn definition_text(lines: &[&str]) -> (String, Vec<Sense>, Vec<Range<usize>>) {
     let paras = paragraphs(lines);
     let mut out = String::new();
     for p in paras.iter().skip(1) {
@@ -100,6 +113,7 @@ fn definition_text(lines: &[&str]) -> String {
         if !keep {
             continue;
         }
+        out.push(MARK);
         for l in p {
             if l.trim_start().starts_with("--") {
                 break;
@@ -129,9 +143,62 @@ fn definition_text(lines: &[&str]) -> String {
             }
             (None, None) => joined.split_once(' ').map_or("", |(_, r)| r),
         };
+        out.push(MARK);
         out.push_str(after);
     }
-    clean(&out)
+    split_senses(&clean(&out))
+}
+
+fn split_senses(marked: &str) -> (String, Vec<Sense>, Vec<Range<usize>>) {
+    let mut text = String::with_capacity(marked.len());
+    let mut starts = Vec::new();
+    let mut hidden = Vec::new();
+    let mut open = 0;
+    for c in marked.chars() {
+        match c {
+            MARK => starts.push(text.len()),
+            LETTER if open == 0 => open = text.len() + 1,
+            LETTER => {
+                hidden.push(open - 1..text.len());
+                open = 0;
+            }
+            _ => text.push(c),
+        }
+    }
+    let ends: Vec<usize> = starts.iter().skip(1).copied().chain([text.len()]).collect();
+    let mut senses: Vec<Sense> = starts
+        .iter()
+        .zip(&ends)
+        .filter_map(|(&from, &to)| {
+            let part = &text[from..to];
+            let body = part.trim_start();
+            let digits = body.chars().take_while(char::is_ascii_digit).count();
+            let body = match body[digits..].strip_prefix(". ") {
+                Some(rest) if digits > 0 => rest.trim_start(),
+                _ => body,
+            };
+            let start = to - body.len();
+            let end = start + body.trim_end().len();
+            (end > start).then_some(Sense {
+                range: start..end,
+                ..Sense::default()
+            })
+        })
+        .collect();
+    let last = senses.len().saturating_sub(1);
+    for (i, s) in senses.iter_mut().enumerate() {
+        s.label = i < last && is_field_label(&text[s.range.clone()]);
+    }
+    (text, senses, hidden)
+}
+
+/// A sense that is only a capitalised word or two, the field label of the sense after it.
+fn is_field_label(sense: &str) -> bool {
+    let words: Vec<&str> = sense.split_whitespace().collect();
+    (1..=3).contains(&words.len())
+        && words.iter().all(|w| {
+            w.chars().all(char::is_alphabetic) && w.chars().next().is_some_and(char::is_uppercase)
+        })
 }
 
 /// Whether a line closes the definition sentence; quotations and citations follow on later lines.
@@ -155,6 +222,19 @@ fn is_label(inner: &str) -> bool {
             .all(|w| w.chars().next().is_some_and(char::is_uppercase))
 }
 
+/// Whether a parenthesised group after `before` is the lowercase letter that opens a sub-sense, as
+/// in "(a)": it follows the start of the text, a sense mark, a colon, a semicolon or a full stop.
+fn is_sub_sense_letter(before: &str, inner: &str) -> bool {
+    let mut chars = inner.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.next().is_none()
+        && before
+            .trim_end()
+            .chars()
+            .last()
+            .is_none_or(|c| matches!(c, MARK | LETTER | ':' | ';' | '.'))
+}
+
 /// Drops etymologies, usage labels, quotations, and the "Defn:" marker.
 fn clean(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -162,6 +242,12 @@ fn clean(s: &str) -> String {
     let mut in_quote = false;
     let mut prev = ' ';
     for c in s.chars() {
+        if c == MARK {
+            if depth_sq == 0 && !in_quote {
+                out.push(c);
+            }
+            continue;
+        }
         let opens = matches!(prev, ' ' | '(' | ';' | ',' | ':');
         prev = c;
         match c {
@@ -178,8 +264,10 @@ fn clean(s: &str) -> String {
         .and_then(|a| text[a..].find(')').map(|b| (a, a + b)))
     {
         let inner = text[a + 1..b].to_string();
-        let keep = if is_label(&inner) {
+        let keep = if is_label(&inner.replace(MARK, "")) {
             " ".to_string()
+        } else if is_sub_sense_letter(&text[..a], &inner) {
+            format!(" {LETTER}{inner}{LETTER} ")
         } else {
             format!(" {inner} ")
         };
@@ -190,6 +278,16 @@ fn clean(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn plurals_and_numbers_in_parentheses_stay_whole() {
+        let e = parse_text("WORD\nWord, n.\n\nDefn: Thing(s) of (1) kind, or a (b) one.\n");
+        assert!(e[0].hidden.is_empty());
+        assert!(e[0].text.contains("Thing s"));
+        let e = parse_text("WORD\nWord, n.\n\n2. Of action: (a) To go.\n");
+        assert_eq!(e[0].hidden.len(), 1);
+        assert_eq!(&e[0].text[e[0].hidden[0].clone()], "a");
+    }
+
     use super::*;
 
     const SAMPLE: &str = "*** START OF THE BOOK ***\nABACK\nA*back\", adv. Etym: [Pref. a- + back.]\n\n1. Toward the back or rear; backward. \"Therewith aback she started.\" Chaucer.\n\n2. Behind; in the rear.\n -- Taken aback, surprised.\n\nCOLOR; COLOUR\nCol\"or, n. Etym: [OF. color.]\n\nDefn: A property of light. [Obs.]\n\nNote: Not a definition.\n*** END OF THE BOOK ***\n";
@@ -207,6 +305,42 @@ mod tests {
         assert!(e[1].text.contains("A property of light."));
         assert!(!e[1].text.contains("Obs"));
         assert!(!e[1].text.contains("Not a definition"));
+    }
+
+    #[test]
+    fn splits_numbered_paragraphs_into_senses_without_their_numbers() {
+        let e = parse_text(SAMPLE);
+        let shown = |e: &Entry| -> Vec<String> {
+            e.senses
+                .iter()
+                .map(|s| e.text[s.range.clone()].to_string())
+                .collect()
+        };
+        assert_eq!(
+            shown(&e[0]),
+            [
+                "Toward the back or rear; backward.  Chaucer.",
+                "Behind; in the rear."
+            ]
+        );
+        assert_eq!(shown(&e[1]), ["A property of light."]);
+    }
+
+    #[test]
+    fn the_sense_marks_do_not_change_the_text() {
+        let e = parse_text(SAMPLE);
+        assert!(e.iter().all(|e| !e.text.contains('\u{1}')));
+        for marked in [
+            "\u{1}1. One (a) \u{1}2. Two (Mus.) b ",
+            "\u{1}1. One (a \u{1}2. b) c [x \u{1}y] \"q \u{1}r\" s ",
+            "\u{1}1. A (Mar. \u{1}Law) b ",
+        ] {
+            let plain = marked.replace(MARK, "");
+            assert_eq!(
+                split_senses(&clean(marked)).0,
+                split_senses(&clean(&plain)).0
+            );
+        }
     }
 
     #[test]

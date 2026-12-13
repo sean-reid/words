@@ -115,6 +115,93 @@ describe("publishDict", () => {
     expect(call?.[2]).toBe("image/svg+xml");
   });
 
+  it("uploads sharded files from a subdirectory, gzipped, overlapping remotely and with meta.json last", async () => {
+    const dir = fixture();
+    mkdirSync(join(dir, "defs"));
+    const listing = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"));
+    for (let i = 0; i < 30; i++) {
+      const name = `defs/${String(i).padStart(3, "0")}.bin`;
+      const body = Buffer.from(`shard ${i} `.repeat(200));
+      writeFileSync(join(dir, name), body);
+      listing.files.push({
+        file: name,
+        bytes: body.length,
+        sha256: sha(body),
+      });
+    }
+    writeFileSync(join(dir, "meta.json"), JSON.stringify(listing));
+    let active = 0;
+    let peak = 0;
+    const keys: string[] = [];
+    const encodings: (string | undefined)[] = [];
+    const put = vi.fn(async (key, file, _type, _opts, encoding) => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, 2));
+      keys.push(key);
+      encodings.push(encoding);
+      if (key.includes("/defs/")) {
+        expect(gunzipSync(readFileSync(file)).toString()).toMatch(/^shard /);
+      }
+      active--;
+    });
+    await publishDict(dir, "demo", VERSION, {}, put);
+    expect(keys).toHaveLength(32);
+    expect(keys.at(-1)).toBe(`${VERSION}/demo/meta.json`);
+    expect(keys).toContain(`${VERSION}/demo/defs/029.bin`);
+    expect(encodings.filter((e) => e === "gzip")).toHaveLength(30);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(8);
+
+    peak = 0;
+    await publishDict(dir, "demo", VERSION, { local: true }, put);
+    expect(peak).toBe(1);
+  });
+
+  it("stops queueing after a failure, waits for uploads in flight, and never uploads meta.json", async () => {
+    const dir = fixture();
+    const listing = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"));
+    for (let i = 0; i < 24; i++) {
+      const name = `defs/${String(i).padStart(3, "0")}.bin`;
+      const body = Buffer.from(`shard ${i} `.repeat(200));
+      mkdirSync(join(dir, "defs"), { recursive: true });
+      writeFileSync(join(dir, name), body);
+      listing.files.push({
+        file: name,
+        bytes: body.length,
+        sha256: sha(body),
+      });
+    }
+    writeFileSync(join(dir, "meta.json"), JSON.stringify(listing));
+    const started: string[] = [];
+    const scratch: string[] = [];
+    let settled = 0;
+    let presentWhileInFlight = 0;
+    const put = vi.fn(async (key: string, file: string) => {
+      started.push(key);
+      if (file.includes("defs-")) scratch.push(file);
+      const delay = key.endsWith("005.bin")
+        ? 5
+        : key.endsWith("000.bin")
+          ? 15
+          : 30;
+      await new Promise((r) => setTimeout(r, delay));
+      if (existsSync(file)) presentWhileInFlight++;
+      settled++;
+      if (key.endsWith("005.bin")) throw new Error("first in time");
+      if (key.endsWith("000.bin")) throw new Error("first in worker order");
+    });
+    await expect(publishDict(dir, "demo", VERSION, {}, put)).rejects.toThrow(
+      "first in time",
+    );
+    expect(started).toHaveLength(8);
+    expect(started.some((k) => k.endsWith("meta.json"))).toBe(false);
+    expect(settled).toBe(8);
+    expect(scratch.length).toBeGreaterThan(0);
+    expect(presentWhileInFlight).toBe(8);
+    expect(scratch.filter((f) => existsSync(f))).toHaveLength(0);
+  });
+
   const bad: [string, () => string, string, string][] = [
     [
       "a wrong sha256",

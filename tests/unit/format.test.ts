@@ -31,6 +31,7 @@ interface Meta {
   grounding_set: number;
   self_loops: number;
   function_words: number;
+  defs_shard: number;
   files: { file: string; bytes: number; gzip: number; sha256: string }[];
 }
 
@@ -195,7 +196,9 @@ describe.skipIf(!out)("data format v1 from the wordgraph fixture", () => {
       "layout.bin",
       "metrics.bin",
       "thumb.svg",
+      "defs/000.bin",
     ]);
+    expect(meta.defs_shard).toBeGreaterThanOrEqual(words.n);
     for (const f of meta.files) {
       const raw = readFileSync(join(out!, f.file));
       expect(f.bytes).toBe(raw.length);

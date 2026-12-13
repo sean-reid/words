@@ -1,4 +1,5 @@
 use crate::language::{ENGLISH, FRENCH, GERMAN, Language, RUSSIAN, SHUOWEN, TOKI_PONA};
+use std::ops::Range;
 
 pub mod shuowen;
 pub mod toki_pona;
@@ -6,10 +7,46 @@ pub mod webster;
 pub mod wiktionary;
 pub mod wordnet;
 
-/// One dictionary entry: its headword spellings (variants first-listed wins) and its definition text.
+/// One sense of an entry: its part of speech when the source gives one, and where its text sits in
+/// the entry's `text`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Sense {
+    pub pos: Option<String>,
+    pub range: Range<usize>,
+    /// The sense is a field label that belongs in front of the sense after it.
+    pub label: bool,
+}
+
+/// One dictionary entry: its headword spellings (variants first-listed wins) and its definition text,
+/// with the byte ranges of its senses and of the runs of text that are markers, not definition.
 pub struct Entry {
     pub headwords: Vec<String>,
     pub text: String,
+    pub senses: Vec<Sense>,
+    pub hidden: Vec<Range<usize>>,
+}
+
+impl Entry {
+    /// An entry whose senses are the non-blank lines of `text`.
+    pub fn new(headwords: Vec<String>, text: String) -> Self {
+        let mut senses = Vec::new();
+        let mut at = 0;
+        for line in text.split_inclusive('\n') {
+            if !line.trim().is_empty() {
+                senses.push(Sense {
+                    range: at..at + line.len(),
+                    ..Sense::default()
+                });
+            }
+            at += line.len();
+        }
+        Entry {
+            headwords,
+            text,
+            senses,
+            hidden: Vec::new(),
+        }
+    }
 }
 
 /// (inflected or alternative form, base word) pairs a source lists for its own entries.

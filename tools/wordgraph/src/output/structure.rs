@@ -70,10 +70,7 @@ mod tests {
     use super::*;
 
     fn entry(heads: &[&str]) -> Entry {
-        Entry {
-            headwords: heads.iter().map(|s| s.to_string()).collect(),
-            text: String::new(),
-        }
+        Entry::new(heads.iter().map(|s| s.to_string()).collect(), String::new())
     }
 
     #[test]

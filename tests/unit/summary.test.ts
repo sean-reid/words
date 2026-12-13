@@ -109,6 +109,10 @@ describe.skipIf(!out)(
         licence: "WordNet 3.1 licence",
       });
       expect(wn).toContain("wordnet.princeton.edu/license");
+      expect(wn).toContain(
+        "WordNet 3.1 Copyright 2011 by Princeton University. All rights reserved.",
+      );
+      expect(wikt).not.toContain("Princeton");
     });
   },
 );

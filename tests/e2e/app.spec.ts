@@ -121,7 +121,9 @@ test("clicking a word on the map opens its word view and URL", async ({
   await expect(wordHeading(page)).toBeFocused();
   await expect(page).toHaveTitle("moon · Webster's 1913 · words");
   await expect(page.locator("#word")).toContainText("Defined by");
-  await expect(page.locator("#word a", { hasText: "star" })).toBeVisible();
+  await expect(
+    page.locator("#word .ws-cols a", { hasText: "star" }),
+  ).toBeVisible();
   await expect.poll(() => accentPixels(page, box)).toBeGreaterThan(before + 20);
   await page.screenshot({ path: info.outputPath("picked.png") });
 });

@@ -1,4 +1,4 @@
-use super::Entry;
+use super::{Entry, Sense};
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -8,8 +8,8 @@ const POS_FILES: [&str; 4] = ["noun", "verb", "adj", "adv"];
 /// Parses a WordNet 3.1 `dict/` directory into one entry per lemma, ordered by lemma,
 /// with the glosses of all its synsets joined and the quoted examples dropped.
 pub fn parse(input: &Path) -> Result<Vec<Entry>> {
-    let mut glosses: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for pos in POS_FILES {
+    let mut glosses: BTreeMap<String, Vec<(&'static str, String)>> = BTreeMap::new();
+    for pos in POS_FILES.iter().copied() {
         let path = input.join(format!("data.{pos}"));
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("reading {}", path.display()))?;
@@ -20,15 +20,32 @@ pub fn parse(input: &Path) -> Result<Vec<Entry>> {
             let (lemmas, gloss) =
                 parse_synset(line).with_context(|| format!("bad line {line:?}"))?;
             for lemma in lemmas {
-                glosses.entry(lemma).or_default().push(gloss.clone());
+                glosses.entry(lemma).or_default().push((pos, gloss.clone()));
             }
         }
     }
     Ok(glosses
         .into_iter()
-        .map(|(lemma, g)| Entry {
-            headwords: vec![lemma],
-            text: g.join("\n"),
+        .map(|(lemma, g)| {
+            let mut text = String::new();
+            let mut senses = Vec::new();
+            for (pos, gloss) in g {
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                senses.push(Sense {
+                    pos: Some(long_pos(pos).to_string()),
+                    range: text.len()..text.len() + gloss.len(),
+                    ..Sense::default()
+                });
+                text.push_str(&gloss);
+            }
+            Entry {
+                headwords: vec![lemma],
+                text,
+                senses,
+                hidden: Vec::new(),
+            }
         })
         .collect())
 }
@@ -69,6 +86,14 @@ fn parse_synset(line: &str) -> Result<(Vec<String>, String)> {
         }
     }
     Ok((lemmas, definition(gloss)))
+}
+
+fn long_pos(pos: &str) -> &str {
+    match pos {
+        "adj" => "adjective",
+        "adv" => "adverb",
+        other => other,
+    }
 }
 
 fn clean_lemma(w: &str) -> String {

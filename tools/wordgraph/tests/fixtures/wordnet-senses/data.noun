@@ -1,0 +1,13 @@
+  1 Fixture licence header line one, skipped by the parser.
+  2 Fixture licence header line two, skipped by the parser.
+00000101 03 n 01 set 0 000 | a group of things of the same kind that belong together
+00000102 03 n 01 set 0 000 | a collection of players who take part in a game together
+00000103 03 n 01 set 0 000 | the scenery used to stage a play or film
+00000104 03 n 01 set 0 000 | a unit of play in a match, won by the first player to reach a score
+00000105 03 n 01 group 0 000 | several things or people gathered together
+00000106 03 n 01 thing 0 000 | an object that is not alive
+00000107 03 n 01 game 0 000 | a contest played by rules
+00000108 03 n 01 player 0 000 | a person who takes part in a game
+00000109 03 n 01 score 0 000 | the number of points won in a game
+00000110 03 n 01 scenery 0 000 | the painted background of a stage
+00000111 03 n 01 match 0 000 | a game between two players
