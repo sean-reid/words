@@ -247,6 +247,23 @@ mod tests {
     }
 
     #[test]
+    fn builds_a_graph_of_characters_from_glosses_only() {
+        let s = parse(&fixture()).unwrap();
+        let (g, _) = crate::graph::Graph::build(&s.entries, &[], &crate::language::SHUOWEN);
+        let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+        assert_eq!(g.n(), 24);
+        assert!(!g.words.contains(&"弌".to_string()));
+        assert!(g.out(id("禮")).contains(&(id("祏") as u32)));
+        for defined in ["元", "吏"] {
+            assert!(
+                !g.out(id("一")).contains(&(id(defined) as u32)),
+                "{defined}"
+            );
+        }
+        assert!(g.self_loop[id("一")]);
+    }
+
+    #[test]
     fn missing_file_and_empty_archive_error() {
         assert!(parse(&fixture().with_extension("nope")).is_err());
         assert!(!is_data_file("shuowen-master/README.md"));

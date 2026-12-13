@@ -20,7 +20,6 @@ pub enum Tokenizer {
     /// Unicode word segmentation (UAX #29), keeping segments made of letters and digits.
     Words,
     /// One token per alphabetic character, for ideographic scripts.
-    #[allow(dead_code)]
     Chars,
 }
 
@@ -46,6 +45,14 @@ pub const TOKI_PONA: Language = Language {
     cased: false,
     tables: &[],
     function_words: include_str!("../data/toki-pona/function-words.txt"),
+};
+
+pub const SHUOWEN: Language = Language {
+    code: "lzh",
+    tokenizer: Tokenizer::Chars,
+    cased: false,
+    tables: &[],
+    function_words: include_str!("../data/shuowen/function-words.txt"),
 };
 
 impl Language {
@@ -83,5 +90,13 @@ mod tests {
         let set = TOKI_PONA.function_word_set();
         assert!(set.contains("li") && set.contains("seme"));
         assert!(!set.contains("pona") && !set.iter().any(|w| w.starts_with('#')));
+    }
+
+    #[test]
+    fn shuowen_function_words_are_single_characters() {
+        let set = SHUOWEN.function_word_set();
+        assert_eq!(set.len(), 21);
+        assert!(set.iter().all(|w| w.chars().count() == 1));
+        assert!(set.contains("也") && !set.contains("水"));
     }
 }
