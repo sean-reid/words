@@ -45,6 +45,7 @@ struct Sense {
 
 #[derive(Deserialize)]
 struct Target {
+    #[serde(default)]
     word: String,
 }
 
@@ -59,7 +60,7 @@ struct Scan {
 /// Parses the kaikki.org JSONL extraction of English Wiktionary, streaming it line by line.
 /// Unparseable lines are skipped and counted on stderr.
 pub fn parse(input: &Path) -> anyhow::Result<Vec<Entry>> {
-    let scan = scan(input)?;
+    let scan = scan(input, false)?;
     eprintln!(
         "wiktionary: {} entries, {} malformed lines skipped",
         scan.entries.len(),
@@ -71,32 +72,32 @@ pub fn parse(input: &Path) -> anyhow::Result<Vec<Entry>> {
 /// The (form, base) pairs from form-of and alt-of senses, for resolving inflections and variants.
 #[allow(dead_code)]
 pub fn form_targets(input: &Path) -> anyhow::Result<Vec<(String, String)>> {
-    Ok(scan(input)?.forms)
+    Ok(scan(input, true)?.forms)
 }
 
-fn scan(input: &Path) -> anyhow::Result<Scan> {
+fn scan(input: &Path, collect_forms: bool) -> anyhow::Result<Scan> {
     let file =
         std::fs::File::open(input).with_context(|| format!("reading {}", input.display()))?;
-    scan_lines(BufReader::with_capacity(1 << 20, file))
+    scan_lines(BufReader::with_capacity(1 << 20, file), collect_forms)
 }
 
-fn scan_lines(mut reader: impl BufRead) -> anyhow::Result<Scan> {
+fn scan_lines(mut reader: impl BufRead, collect_forms: bool) -> anyhow::Result<Scan> {
     let mut scan = Scan {
         entries: Vec::new(),
         forms: Vec::new(),
         malformed: 0,
     };
-    let mut buf = String::new();
+    let mut buf = Vec::new();
     loop {
         buf.clear();
-        if reader.read_line(&mut buf)? == 0 {
+        if reader.read_until(b'\n', &mut buf)? == 0 {
             break;
         }
-        if buf.trim().is_empty() {
+        if buf.trim_ascii().is_empty() {
             continue;
         }
-        match serde_json::from_str::<Line>(&buf) {
-            Ok(line) => absorb(&mut scan, line),
+        match serde_json::from_slice::<Line>(&buf) {
+            Ok(line) => absorb(&mut scan, line, collect_forms),
             Err(_) => scan.malformed += 1,
         }
     }
@@ -109,22 +110,25 @@ fn is_plain_word(w: &str) -> bool {
     !w.is_empty() && w.chars().all(|c| c.is_alphabetic() && !c.is_uppercase())
 }
 
-fn absorb(scan: &mut Scan, line: Line) {
+fn absorb(scan: &mut Scan, line: Line, collect_forms: bool) {
     if SKIPPED_POS.contains(&line.pos.as_str()) || !is_plain_word(&line.word) {
         return;
     }
     let mut text = String::new();
     for sense in &line.senses {
-        if sense.tags.iter().any(|t| t == "misspelling") {
-            continue;
-        }
-        let target = sense.form_of.first().or(sense.alt_of.first());
-        let is_form = target.is_some()
+        let target = sense
+            .form_of
+            .iter()
+            .chain(&sense.alt_of)
+            .find(|t| !t.word.trim().is_empty());
+        let is_form = !sense.form_of.is_empty()
+            || !sense.alt_of.is_empty()
             || sense
                 .tags
                 .iter()
                 .any(|t| SKIPPED_TAGS.contains(&t.as_str()));
-        if let Some(t) = target {
+        let misspelled = sense.tags.iter().any(|t| t == "misspelling");
+        if let (Some(t), true, false) = (target, collect_forms, misspelled) {
             let base = t.word.trim().to_string();
             if is_plain_word(&base) && base != line.word {
                 scan.forms.push((line.word.clone(), base));
@@ -154,7 +158,7 @@ mod tests {
     const FIXTURE: &str = include_str!("../../tests/fixtures/wiktionary.jsonl");
 
     fn fixture() -> Scan {
-        scan_lines(FIXTURE.as_bytes()).unwrap()
+        scan_lines(FIXTURE.as_bytes(), true).unwrap()
     }
 
     fn text_of<'a>(s: &'a Scan, w: &str) -> Vec<&'a str> {
@@ -195,7 +199,15 @@ mod tests {
     #[test]
     fn skips_misspellings_and_unwanted_pos_and_headwords() {
         let s = fixture();
-        for w in ["recieve", "paris", "un", "kick the bucket", "ing", "Paris"] {
+        for w in [
+            "recieve",
+            "teh",
+            "paris",
+            "un",
+            "kick the bucket",
+            "ing",
+            "Paris",
+        ] {
             assert!(text_of(&s, w).is_empty(), "{w}");
         }
     }
@@ -225,5 +237,44 @@ mod tests {
         let entries = parse(&path).unwrap();
         assert_eq!(entries.len(), fixture().entries.len());
         assert!(parse(&path.with_extension("missing")).is_err());
+    }
+
+    #[test]
+    fn form_targets_are_sorted_and_unique() {
+        let s = fixture();
+        let mut sorted = s.forms.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(s.forms, sorted);
+        assert_eq!(s.forms.iter().filter(|(f, _)| f == "dogs").count(), 1);
+    }
+
+    #[test]
+    fn misspellings_record_no_form_pair() {
+        let s = fixture();
+        assert!(!s.forms.iter().any(|(f, _)| f == "teh"));
+    }
+
+    #[test]
+    fn a_form_of_object_without_a_word_still_marks_a_form() {
+        let s = fixture();
+        assert!(text_of(&s, "gizmo").is_empty());
+        assert_eq!(s.malformed, 1);
+    }
+
+    #[test]
+    fn keeps_caseless_scripts_and_a_last_line_without_newline() {
+        let s = fixture();
+        assert!(!text_of(&s, "犬").is_empty());
+        assert!(!text_of(&s, "last").is_empty());
+    }
+
+    #[test]
+    fn invalid_utf8_counts_as_malformed() {
+        let data = b"{\"word\": \"a\", \"pos\": \"noun\", \"senses\": [{\"glosses\": [\"x\"]}]}\n\xff\xfe\n{\"word\": \"b\", \"pos\": \"noun\", \"senses\": [{\"glosses\": [\"y\"]}]}\n";
+        let s = scan_lines(&data[..], false).unwrap();
+        assert_eq!(s.malformed, 1);
+        assert_eq!(s.entries.len(), 2);
+        assert!(s.forms.is_empty());
     }
 }
