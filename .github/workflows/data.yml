@@ -1,0 +1,169 @@
+name: data
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - name: require the deploy token
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || '860e267e26cbf52bdca301d114b3c203' }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN is not set in Actions secrets"
+            exit 1
+          fi
+      - id: plan
+        shell: bash
+        run: echo "version=$(date -u +%Y-%m-%d).${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: webster-1913
+            url: https://www.gutenberg.org/cache/epub/29765/pg29765.txt
+            cached: true
+            min_nodes: 1000
+          - id: wordnet
+            url: https://wordnetcode.princeton.edu/wn3.1.dict.tar.gz
+            cached: true
+            min_nodes: 1000
+          - id: wiktionary-en
+            url: https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl
+            cached: false
+            min_nodes: 300000
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/wordgraph
+      - run: npm ci
+      - run: cargo build --release --locked --manifest-path tools/wordgraph/Cargo.toml
+      - id: source
+        if: matrix.cached
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/source
+          key: source-${{ matrix.url }}
+      - name: fetch the source
+        if: matrix.cached && steps.source.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/source"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 \
+            -o "$RUNNER_TEMP/source/$(basename "${{ matrix.url }}")" "${{ matrix.url }}"
+      - name: build
+        if: matrix.cached
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/source/$(basename "${{ matrix.url }}")"
+          if [ "${{ matrix.id }}" = wordnet ]; then
+            tar -xzf "$src" -C "$RUNNER_TEMP/source"
+            src="$RUNNER_TEMP/source/dict"
+          fi
+          tools/wordgraph/target/release/wordgraph "${{ matrix.id }}" "$src" "$RUNNER_TEMP/out"
+      - name: stream and build
+        if: "!matrix.cached"
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            rm -rf "$RUNNER_TEMP/out"
+            log="$RUNNER_TEMP/build.log"
+            if curl -fsSL --retry 3 --retry-all-errors "${{ matrix.url }}" |
+              tools/wordgraph/target/release/wordgraph "${{ matrix.id }}" /dev/stdin "$RUNNER_TEMP/out" 2> "$log"; then
+              cat "$log" >&2
+              # A stream cut mid-line leaves a malformed last line; the full source has none.
+              if grep -q ", 0 malformed lines skipped" "$log"; then
+                exit 0
+              fi
+              echo "::warning::malformed lines in the stream, treating it as truncated"
+            else
+              cat "$log" >&2 || true
+            fi
+            echo "attempt $attempt failed"
+            sleep 15
+          done
+          echo "::error::could not stream and build ${{ matrix.id }}"
+          exit 1
+      - name: check the output
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/out"
+          jq -e --arg id "${{ matrix.id }}" --argjson min ${{ matrix.min_nodes }} '.format == 1 and .id == $id and .nodes >= $min and .edges > .nodes and (.files | length) == 4' meta.json
+          ls -l
+      - name: publish
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || '860e267e26cbf52bdca301d114b3c203' }}
+        run: node scripts/publish-data.mjs dict "$RUNNER_TEMP/out" "${{ matrix.id }}" "${{ needs.plan.outputs.version }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.id }}
+          path: ${{ runner.temp }}/out/meta.json
+          retention-days: 7
+
+  latest:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/meta
+      - name: verify the published objects
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ needs.plan.outputs.version }}"
+          for id in webster-1913 wordnet wiktionary-en; do
+            curl -fsS --retry 5 --retry-all-errors --retry-delay 5 "https://words.seanre.id/data/$version/$id/meta.json" |
+              cmp - "$RUNNER_TEMP/meta/$id/meta.json"
+          done
+      - name: publish latest.json
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || '860e267e26cbf52bdca301d114b3c203' }}
+        run: node scripts/publish-data.mjs latest "${{ needs.plan.outputs.version }}" "$RUNNER_TEMP/meta" webster-1913 wordnet wiktionary-en
+      - name: check latest.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ needs.plan.outputs.version }}"
+          for _ in 1 2 3 4 5 6 7 8; do
+            if curl -fsS "https://words.seanre.id/data/latest.json" | jq -e --arg v "$version" '.version == $v' >/dev/null; then
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::latest.json does not name $version"
+          exit 1
