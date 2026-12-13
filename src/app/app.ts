@@ -1,14 +1,15 @@
-import { createLoader, type Meta, type Progress } from "./data";
+import { createLoader, type Dataset, type Meta, type Progress } from "./data";
 import {
   dictPage,
   errorPage,
+  mapError,
   indexPage,
   loadingPage,
   notFoundPage,
   shortName,
   tabs,
 } from "./pages";
-import { type Route, startRouter } from "./router";
+import { type Cause, type Route, startRouter } from "./router";
 import { dataset, route as routeStore, settings } from "./state";
 import { footer, legend, ranks, rings, summary } from "./summary";
 
@@ -27,6 +28,7 @@ export function startApp(): void {
   let unsubscribe: (() => void) | undefined;
   let stopExplorer: (() => void) | undefined;
   let current: Route = { kind: "index" };
+  let cause: Cause = "load";
   const search = $<HTMLInputElement>("search")!;
 
   const lockSearch = (reason: string | null) => {
@@ -40,10 +42,12 @@ export function startApp(): void {
   const title = (...parts: string[]) =>
     (document.title = [...parts, "words"].join(" · "));
 
-  const focusHeading = () =>
+  const focusHeading = () => {
+    if (cause === "pop") return;
     main.querySelector<HTMLElement>("#word h1, h1")?.focus({
       preventScroll: true,
     });
+  };
 
   function leavePage(): number {
     unsubscribe?.();
@@ -60,7 +64,7 @@ export function startApp(): void {
     main.innerHTML = errorPage(what);
     main
       .querySelector("[data-retry]")
-      ?.addEventListener("click", () => render(current));
+      ?.addEventListener("click", () => render(current, "nav"));
   }
 
   async function showIndex(mine: number): Promise<void> {
@@ -115,15 +119,28 @@ export function startApp(): void {
       if (mine !== page) return;
       progress.textContent = "";
       dataset.set(data);
-      const { mountExplorer } = await explorer;
+      await attach(data, mine, () => explorer);
+    } catch {
+      if (mine === page) fail("this dictionary");
+    }
+  }
+
+  async function attach(
+    data: Dataset,
+    mine: number,
+    chunk: () => Promise<typeof import("./explorer")>,
+  ): Promise<void> {
+    const map = $("map")!;
+    try {
+      const { mountExplorer } = await chunk();
       if (mine !== page) return;
       stopExplorer = mountExplorer(
         {
-          map: $("map")!,
+          map,
           word: $("word")!,
           path: $("path")!,
           search,
-          navigate: (path) => router.navigate(path),
+          navigate: (path, replace) => router.navigate(path, replace),
           route: routeStore,
           settings,
         },
@@ -131,7 +148,12 @@ export function startApp(): void {
       );
       lockSearch(null);
     } catch {
-      if (mine === page) fail("this dictionary");
+      if (mine !== page) return;
+      map.innerHTML = mapError();
+      map.querySelector("[data-retry]")?.addEventListener("click", () => {
+        map.replaceChildren();
+        void attach(data, mine, () => import("./explorer"));
+      });
     }
   }
 
@@ -168,8 +190,9 @@ export function startApp(): void {
     }
   }
 
-  function render(r: Route): void {
+  function render(r: Route, why: Cause): void {
     current = r;
+    cause = why;
     const mine = ++token;
     routeStore.set(r);
     if (r.kind === "index" || r.kind === "notfound" || r.dict !== shown) {

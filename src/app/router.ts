@@ -71,8 +71,12 @@ export interface Router {
   navigate(path: string, replace?: boolean): void;
 }
 
-export function startRouter(onRoute: (route: Route) => void): Router {
-  const show = () => onRoute(parseRoute(location.pathname));
+export type Cause = "load" | "pop" | "nav";
+
+export function startRouter(
+  onRoute: (route: Route, cause: Cause) => void,
+): Router {
+  const show = (cause: Cause) => onRoute(parseRoute(location.pathname), cause);
   document.addEventListener("click", (e) => {
     const a = (e.target as Element | null)?.closest?.("a[href]");
     if (!(a instanceof HTMLAnchorElement)) return;
@@ -81,13 +85,13 @@ export function startRouter(onRoute: (route: Route) => void): Router {
     const url = new URL(a.href);
     navigate(url.pathname + url.search + url.hash);
   });
-  addEventListener("popstate", show);
+  addEventListener("popstate", () => show("pop"));
   function navigate(path: string, replace = false): void {
     if (path === location.pathname + location.search + location.hash) return;
     if (replace) history.replaceState(null, "", path);
     else history.pushState(null, "", path);
-    show();
+    show("nav");
   }
-  show();
+  show("load");
   return { navigate };
 }

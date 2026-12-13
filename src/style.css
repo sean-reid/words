@@ -517,3 +517,11 @@ ol.ranks a:hover {
     min-height: 44px;
   }
 }
+
+.maperr {
+  position: absolute;
+  left: 2rem;
+  right: 2rem;
+  bottom: 0.8rem;
+  margin: 0;
+}

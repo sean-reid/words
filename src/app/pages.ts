@@ -54,3 +54,6 @@ export const loadingPage = (): string =>
 
 export const errorPage = (what: string): string =>
   `<div class="plain"><p class="retry" role="alert">Could not load ${esc(what)}. <button type="button" data-retry>Retry</button></p></div>`;
+
+export const mapError = (): string =>
+  `<p class="retry maperr" role="alert">Could not load the map. <button type="button" data-retry>Retry</button></p>`;
