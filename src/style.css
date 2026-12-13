@@ -154,6 +154,7 @@ nav {
 }
 
 nav a {
+  white-space: nowrap;
   text-decoration: none;
   color: var(--ink-soft);
   min-height: 44px;
@@ -441,7 +442,8 @@ footer p {
   nav {
     order: 3;
     flex-basis: 100%;
-    gap: 1.1rem;
+    flex-wrap: wrap;
+    gap: 0 1.1rem;
     font-size: 0.95rem;
   }
 
