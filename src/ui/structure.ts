@@ -1,7 +1,13 @@
 import type { Structure, StructureRef, StructureRole } from "../data/format";
-import { type Dataset, link } from "./context";
+import { type Dataset, link, tag } from "./context";
 
-type Part = string | HTMLAnchorElement;
+type Part = string | HTMLElement;
+
+const han = (text: string, data: Dataset): Part => {
+  const span = tag(document.createElement("span"), data.dict);
+  span.textContent = text;
+  return span.lang ? span : text;
+};
 
 const key = (r: StructureRef): string =>
   "id" in r ? `#${r.id}` : "ch" in r ? r.ch : r.text;
@@ -16,18 +22,21 @@ function phrase(text: string, self: number, data: Dataset): Part[] {
       run += ch;
       continue;
     }
-    if (run) parts.push(run);
+    if (run) parts.push(han(run, data));
     run = "";
     parts.push(link(data.dict, ch));
   }
-  if (run) parts.push(run);
+  if (run) parts.push(han(run, data));
   return parts;
 }
 
 function item(r: StructureRef, self: number, data: Dataset): Part[] {
   if ("id" in r) return [link(data.dict, data.words.word(r.id))];
-  if ("ch" in r) return [r.ch];
-  return [...phrase(r.text, self, data), ...(r.note ? [` (${r.note})`] : [])];
+  if ("ch" in r) return [han(r.ch, data)];
+  return [
+    ...phrase(r.text, self, data),
+    ...(r.note ? [" (", han(r.note, data), ")"] : []),
+  ];
 }
 
 function listed(

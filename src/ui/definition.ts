@@ -1,6 +1,6 @@
 import type { DefSense } from "../data/defs";
 import type { Words } from "../data/format";
-import { wordHref } from "./context";
+import { tag, wordHref } from "./context";
 
 /** Senses shown before the rest fold behind a button. */
 export const SHOWN_SENSES = 5;
@@ -13,7 +13,7 @@ function sense(
   words: Words,
   showPos: boolean,
 ): HTMLLIElement {
-  const li = document.createElement("li");
+  const li = tag(document.createElement("li"), dict);
   if (showPos && s.pos) {
     const pos = document.createElement("i");
     pos.className = "ws-pos";

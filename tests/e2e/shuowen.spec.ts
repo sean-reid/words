@@ -1,7 +1,5 @@
 import { expect, test } from "@playwright/test";
 
-const SHOTS = "/private/tmp/claude-501/s/762769882999/scratchpad/polish-shots";
-
 const DICT = "/shuowen";
 
 test("a single character is searchable and opens its word view", async ({
@@ -110,7 +108,7 @@ test("a dictionary without structure never asks for structure.bin", async ({
   expect(requested.some((p) => p.endsWith("/structure.bin"))).toBe(false);
 });
 
-test("Han headings are not slanted and the page is marked Traditional Chinese", async ({
+test("Han headings are not slanted and only the Han runs are marked Traditional Chinese", async ({
   page,
 }, info) => {
   await page.goto(`${DICT}/${encodeURIComponent("元")}`);
@@ -124,8 +122,17 @@ test("Han headings are not slanted and the page is marked Traditional Chinese", 
   expect(style.synthesis).not.toContain("style");
   expect(style.synthesis).toContain("small-caps");
   expect(style.synthesis).toContain("weight");
-  await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hant");
-  await page.screenshot({ path: `${SHOTS}/han-${info.project.name}.png` });
-  await page.goto("/webster-1913/sun");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(h1).toHaveAttribute("lang", "zh-Hant");
+  await expect(page.locator("#word .ws-structure a").first()).toHaveAttribute(
+    "lang",
+    "zh-Hant",
+  );
+  await expect(page.locator("#search")).toHaveAttribute("lang", "zh-Hant");
+  await page.screenshot({ path: info.outputPath("han.png") });
+
+  await page.getByRole("link", { name: "Webster's 1913" }).click();
+  await expect(page).toHaveURL("/webster-1913");
+  await expect(page.locator("[lang]:not(html)")).toHaveCount(0);
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
 });

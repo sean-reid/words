@@ -1,5 +1,5 @@
 import { shortestPath } from "../graph/path";
-import { type Dataset, link } from "./context";
+import { type Dataset, langOf, link } from "./context";
 import { attachSearch } from "./search";
 
 export interface PathContext {
@@ -19,6 +19,7 @@ export function attachPath(el: HTMLElement, ctx: PathContext): PathFinder {
   const uid = ++serial;
   let from = -1;
   let to = -1;
+  const lang = langOf(data.dict);
 
   const field = (label: string, key: string) => {
     const wrap = document.createElement("div");
@@ -27,6 +28,7 @@ export function attachPath(el: HTMLElement, ctx: PathContext): PathFinder {
     input.type = "search";
     input.id = `ws-path-${key}-${uid}`;
     input.className = "ws-input";
+    if (lang) input.lang = lang;
     const lab = document.createElement("label");
     lab.htmlFor = input.id;
     lab.textContent = label;
@@ -80,6 +82,7 @@ export function attachPath(el: HTMLElement, ctx: PathContext): PathFinder {
 
   const offFrom = attachSearch(a.input, {
     words: data.words,
+    lang,
     onPick: (id) => {
       from = id;
       run();
@@ -87,6 +90,7 @@ export function attachPath(el: HTMLElement, ctx: PathContext): PathFinder {
   });
   const offTo = attachSearch(b.input, {
     words: data.words,
+    lang,
     onPick: (id) => {
       to = id;
       run();

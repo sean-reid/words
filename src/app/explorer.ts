@@ -1,7 +1,7 @@
 import "../ui/word.css";
 import { findWord } from "../data/lookup";
 import { createMap, type MapData, type MapView } from "../map";
-import { dictHref, wordHref } from "../ui/context";
+import { dictHref, langOf, wordHref } from "../ui/context";
 import { attachPath } from "../ui/path";
 import { attachSearch } from "../ui/search";
 import { renderMissing, renderWord } from "../ui/word";
@@ -47,22 +47,11 @@ const idle = (): boolean => {
 /** Dictionaries whose words are legitimately shorter than three letters. */
 const MIN_LABEL: Record<string, number> = { "toki-pona": 2, shuowen: 1 };
 
-const LANG: Record<string, string> = { shuowen: "zh-Hant" };
-
 export function mountExplorer(host: Host, data: Dataset): () => void {
   const undo: (() => void)[] = [];
   const teardown = () => {
     for (const f of undo.splice(0).reverse()) f();
   };
-  const root = document.documentElement;
-  const lang = LANG[data.dict.id];
-  if (lang) {
-    const before = root.lang;
-    root.lang = lang;
-    undo.push(() => {
-      root.lang = before;
-    });
-  }
   try {
     mount(host, data, (f) => undo.push(f));
   } catch (e) {
@@ -130,9 +119,15 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
     section?.setAttribute("hidden", "");
   });
   section?.removeAttribute("hidden");
+  const lang = langOf(dict);
+  if (lang) {
+    host.search.lang = lang;
+    onExit(() => host.search.removeAttribute("lang"));
+  }
   onExit(
     attachSearch(host.search, {
       words: data.words,
+      lang,
       onPick: (_, word) => go(wordHref(dict, word), { reveal: true }),
     }),
   );
