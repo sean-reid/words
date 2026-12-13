@@ -3,6 +3,7 @@ import {
   MAX_ZOOM,
   baseScale,
   buildGrid,
+  idsInRect,
   clampView,
   homeView,
   nearest,
@@ -148,6 +149,31 @@ describe("picking grid", () => {
   });
 });
 
+describe("idsInRect", () => {
+  const n = 4000;
+  let s = 99;
+  const rnd = () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+  const xy = new Uint16Array(2 * n).map(() => Math.floor(rnd() * 65536));
+  const grid = buildGrid(xy, n);
+
+  it("returns every node inside the rectangle", () => {
+    const [u0, v0, u1, v1] = [0.2, 0.3, 0.45, 0.4];
+    const got = new Set(idsInRect(grid, u0, v0, u1, v1, n)!);
+    for (let i = 0; i < n; i++) {
+      const x = xy[2 * i]! / 65535;
+      const y = xy[2 * i + 1]! / 65535;
+      if (x >= u0 && x <= u1 && y >= v0 && y <= v1)
+        expect(got.has(i)).toBe(true);
+    }
+    expect(got.size).toBeLessThan(n / 4);
+  });
+
+  it("gives up above the limit", () => {
+    expect(idsInRect(grid, 0, 0, 1, 1, 100)).toBeNull();
+    expect(idsInRect(grid, -5, -5, 5, 5, n)!.length).toBe(n);
+  });
+});
+
 describe("view transform", () => {
   const w = 800;
   const h = 600;
@@ -190,9 +216,9 @@ describe("view transform", () => {
       z: 1,
     });
     const c = clampView({ x: 3, y: 3, z: 4 });
-    expect(Math.hypot(c.x - 0.5, c.y - 0.5)).toBeCloseTo(0.5 * (1 - 1 / 4), 9);
+    expect(Math.hypot(c.x - 0.5, c.y - 0.5)).toBeCloseTo(0.55, 9);
     const p = panBy({ x: 0.5, y: 0.5, z: 8 }, w, h, -1e6, 0);
-    expect(Math.hypot(p.x - 0.5, p.y - 0.5)).toBeLessThanOrEqual(0.5);
+    expect(Math.hypot(p.x - 0.5, p.y - 0.5)).toBeLessThanOrEqual(0.55 + 1e-9);
   });
 
   it("pans by screen pixels", () => {

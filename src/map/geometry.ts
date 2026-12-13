@@ -114,6 +114,38 @@ export function nearest(grid: Grid, ux: number, uy: number, r: number): number {
   return best;
 }
 
+// Ids in the grid cells overlapping a rectangle (unit coordinates); null when there are more than `limit`.
+export function idsInRect(
+  grid: Grid,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  limit: number,
+): Uint32Array | null {
+  const { g, start, ids } = grid;
+  const span = (v: number) =>
+    Math.max(0, Math.min(g - 1, Math.floor(v * (U16 / 65536) * g)));
+  const x0 = span(u0);
+  const x1 = span(u1);
+  const y0 = span(v0);
+  const y1 = span(v1);
+  let count = 0;
+  for (let cy = y0; cy <= y1; cy++) {
+    count += start[cy * g + x1 + 1]! - start[cy * g + x0]!;
+    if (count > limit) return null;
+  }
+  const out = new Uint32Array(count);
+  let at = 0;
+  for (let cy = y0; cy <= y1; cy++) {
+    const a = start[cy * g + x0]!;
+    const b = start[cy * g + x1 + 1]!;
+    out.set(ids.subarray(a, b), at);
+    at += b - a;
+  }
+  return out;
+}
+
 export interface View {
   x: number;
   y: number;
@@ -126,7 +158,7 @@ export const baseScale = (w: number, h: number) => Math.min(w, h) * FIT;
 
 export function clampView(v: View): View {
   const z = Math.min(MAX_ZOOM, Math.max(1, v.z));
-  const limit = CENTRE * (1 - 1 / z);
+  const limit = 0.55 * Math.min(1, (z - 1) * 5);
   const dx = v.x - CENTRE;
   const dy = v.y - CENTRE;
   const d = Math.hypot(dx, dy);

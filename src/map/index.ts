@@ -6,14 +6,15 @@ import {
   buildGrid,
   clampView,
   homeView,
+  idsInRect,
   nearest,
-  panBy,
   ringRadii,
   ruleRadii,
   toData,
   toScreen,
-  zoomAt,
 } from "./geometry";
+import { attachInput } from "./input";
+import { NEIGHBOURHOOD_CAP, neighbourhood, rankOf } from "./neighbourhood";
 import { type Palette, type Renderer, type Rgb, createRenderer } from "./gl";
 import { Collider, labelBudget } from "./labels";
 
@@ -29,6 +30,8 @@ export interface MapData {
   inAdj: Uint32Array;
   word(id: number): string;
 }
+export { NEIGHBOURHOOD_CAP };
+
 export interface MapOptions {
   hideFunctionWords?: boolean;
 }
@@ -45,6 +48,8 @@ const CAPTIONS = ["CORE", "KERNEL", "USED", "NEVER USED", "UNREACHABLE"];
 const CAPTION_ANGLE = [0.42, 0.3, 0.18, 0.06, 0.52];
 const FUNCTION_WORD = 8;
 const U16 = 65535;
+const GRID_LIMIT = 15000;
+const WALK_LIMIT = 100000;
 const FALLBACK = {
   paper: "#f4efe6",
   ink: "#1b1a17",
@@ -74,6 +79,8 @@ export function createMap(
   let dpr = 1;
   let raf = 0;
   let anim = 0;
+  let destroyed = false;
+  let rank: Uint32Array | undefined;
   let pick: (id: number | null) => void = () => {};
   const grid: Grid = buildGrid(data.xy, n);
   const rules = ruleRadii(ringRadii(data.xy, data.band));
@@ -139,28 +146,23 @@ export function createMap(
   let theme = readTheme();
 
   let renderer: Renderer;
+  const neighbours = (id: number): number[] | null => {
+    if (id < 0) return null;
+    rank ??= rankOf(data.order);
+    return neighbourhood(data, rank, id);
+  };
   const build = () => {
     renderer = createRenderer(canvas, data);
     renderer.setNeighbourhood(selected, neighbours(selected));
   };
-  const neighbours = (id: number): number[] | null => {
-    if (id < 0) return null;
-    const seen = new Set<number>();
-    for (let k = data.outOff[id]!; k < data.outOff[id + 1]!; k++)
-      seen.add(data.outAdj[k]!);
-    for (let k = data.inOff[id]!; k < data.inOff[id + 1]!; k++)
-      seen.add(data.inAdj[k]!);
-    seen.delete(id);
-    return [...seen];
-  };
 
   const schedule = () => {
-    if (!raf) raf = requestAnimationFrame(frame);
+    if (!raf && !destroyed) raf = requestAnimationFrame(frame);
   };
 
   function frame() {
     raf = 0;
-    if (!width || !height) return;
+    if (destroyed || !width || !height) return;
     const k = baseScale(width, height) * view.z;
     renderer.draw({
       x: view.x,
@@ -250,14 +252,39 @@ export function createMap(
         h: size * 1.5,
       });
     }
-    for (let i = 0; i < n && shown < budget && visible < 1500; i++) {
-      const id = data.order[i]!;
-      const x = sx(id, k);
-      const y = sy(id, k);
-      if (x < -20 || y < -10 || x > width + 20 || y > height + 10) continue;
-      if (data.flags[id]! & FUNCTION_WORD || wordOf(id).length < 3) continue;
+    const consider = (id: number): boolean => {
+      if (wordOf(id).length < 3) return false;
       visible++;
       if (id !== selected && label(id, fontPlain, css.ink, 0)) shown++;
+      return shown >= budget || visible >= 1500;
+    };
+    const onScreen = (id: number) => {
+      const x = sx(id, k);
+      const y = sy(id, k);
+      return x >= -20 && y >= -10 && x <= width + 20 && y <= height + 10;
+    };
+    const [u0, v0] = toData(view, width, height, -20, -10);
+    const [u1, v1] = toData(view, width, height, width + 20, height + 10);
+    const cells = idsInRect(grid, u0, v0, u1, v1, GRID_LIMIT);
+    if (cells) {
+      rank ??= rankOf(data.order);
+      const keys = new Uint32Array(cells.length);
+      let c = 0;
+      for (const id of cells) {
+        if (!(data.flags[id]! & FUNCTION_WORD) && onScreen(id)) {
+          keys[c++] = rank[id]!;
+        }
+      }
+      for (const key of keys.subarray(0, c).sort()) {
+        if (consider(data.order[key]!)) break;
+      }
+    } else {
+      const walk = Math.min(n, WALK_LIMIT);
+      for (let i = 0; i < walk; i++) {
+        const id = data.order[i]!;
+        if (data.flags[id]! & FUNCTION_WORD || !onScreen(id)) continue;
+        if (consider(id)) break;
+      }
     }
     if (selected >= 0)
       label(
@@ -269,6 +296,7 @@ export function createMap(
   }
 
   function resize() {
+    if (destroyed) return;
     const w = container.clientWidth;
     const h = container.clientHeight;
     dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -291,7 +319,7 @@ export function createMap(
   };
 
   function focus(id: number) {
-    if (!(id >= 0 && id < n) || !width) return;
+    if (destroyed || !(id >= 0 && id < n) || !width) return;
     stopAnim();
     const from = view;
     const to = clampView({
@@ -317,15 +345,12 @@ export function createMap(
   }
 
   function select(id: number | null) {
+    if (destroyed) return;
     selected = id !== null && id >= 0 && id < n ? id : -1;
     renderer.setNeighbourhood(selected, neighbours(selected));
     schedule();
   }
 
-  const rectPoint = (e: PointerEvent | WheelEvent): [number, number] => {
-    const r = canvas.getBoundingClientRect();
-    return [e.clientX - r.left, e.clientY - r.top];
-  };
   const hit = (x: number, y: number, touch: boolean) => {
     const [ux, uy] = toData(view, width, height, x, y);
     return nearest(
@@ -335,138 +360,76 @@ export function createMap(
       (touch ? 14 : 7) / (baseScale(width, height) * view.z),
     );
   };
-
-  const pointers = new Map<
-    number,
-    { x: number; y: number; x0: number; y0: number }
-  >();
-  let moved = false;
-  const pinch = () => {
-    const [a, b] = [...pointers.values()];
-    if (!a || !b) return { cx: 0, cy: 0, d: 0 };
-    return {
-      cx: (a.x + b.x) / 2,
-      cy: (a.y + b.y) / 2,
-      d: Math.hypot(a.x - b.x, a.y - b.y),
-    };
-  };
-
-  const on = <K extends keyof HTMLElementEventMap>(
-    type: K,
-    fn: (e: HTMLElementEventMap[K]) => void,
-    o?: AddEventListenerOptions,
-  ) => canvas.addEventListener(type, fn, o);
-
-  on("pointerdown", (e) => {
-    stopAnim();
-    canvas.setPointerCapture(e.pointerId);
-    const [x, y] = rectPoint(e);
-    if (pointers.size === 0) moved = false;
-    pointers.set(e.pointerId, { x, y, x0: x, y0: y });
-    if (pointers.size > 1) moved = true;
-  });
-  on("pointermove", (e) => {
-    const p = pointers.get(e.pointerId);
-    const [x, y] = rectPoint(e);
-    if (!p) {
-      if (e.pointerType === "mouse")
-        canvas.style.cursor = hit(x, y, false) >= 0 ? "pointer" : "grab";
-      return;
-    }
-    if (pointers.size === 2) {
-      const before = pinch();
-      p.x = x;
-      p.y = y;
-      const after = pinch();
-      let v = panBy(
-        view,
-        width,
-        height,
-        after.cx - before.cx,
-        after.cy - before.cy,
-      );
-      if (before.d > 0)
-        v = zoomAt(v, width, height, after.d / before.d, after.cx, after.cy);
-      setView(v);
-      return;
-    }
-    if (!moved && Math.hypot(x - p.x0, y - p.y0) > 5) moved = true;
-    if (moved) setView(panBy(view, width, height, x - p.x, y - p.y));
-    p.x = x;
-    p.y = y;
-  });
-  const release = (e: PointerEvent, cancelled: boolean) => {
-    const p = pointers.get(e.pointerId);
-    if (!p) return;
-    pointers.delete(e.pointerId);
-    if (cancelled || moved || pointers.size > 0) return;
-    const id = hit(p.x, p.y, e.pointerType !== "mouse");
-    pick(id >= 0 ? id : null);
-  };
-  on("pointerup", (e) => release(e, false));
-  on("pointercancel", (e) => release(e, true));
-  on(
-    "wheel",
-    (e) => {
-      e.preventDefault();
-      stopAnim();
-      const [x, y] = rectPoint(e);
-      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-      setView(
-        zoomAt(
-          view,
-          width,
-          height,
-          Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0016)),
-          x,
-          y,
-        ),
-      );
-    },
-    { passive: false },
-  );
-  on("keydown", (e) => {
-    const step = 0.15 * Math.min(width, height);
-    const pan: Record<string, [number, number]> = {
-      ArrowLeft: [step, 0],
-      ArrowRight: [-step, 0],
-      ArrowUp: [0, step],
-      ArrowDown: [0, -step],
-    };
-    if (e.key === "+" || e.key === "=")
-      setView(zoomAt(view, width, height, 1.4, width / 2, height / 2));
-    else if (e.key === "-" || e.key === "_")
-      setView(zoomAt(view, width, height, 1 / 1.4, width / 2, height / 2));
-    else if (pan[e.key]) setView(panBy(view, width, height, ...pan[e.key]!));
-    else if (e.key === "Escape") {
+  attachInput({
+    canvas,
+    size: () => [width, height],
+    view: () => view,
+    setView,
+    stopAnim,
+    hit,
+    tap: (id) => pick(id),
+    escape: () => {
       select(null);
       pick(null);
-    } else return;
-    e.preventDefault();
+    },
   });
   canvas.addEventListener("webglcontextlost", (e) => e.preventDefault());
   canvas.addEventListener("webglcontextrestored", () => {
+    if (destroyed) return;
     build();
     schedule();
   });
 
-  build();
-  const ro = new ResizeObserver(resize);
-  ro.observe(container);
-  const mo = new MutationObserver(resize);
-  mo.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["data-theme", "class"],
-  });
+  let ro: ResizeObserver | undefined;
+  let mo: MutationObserver | undefined;
+  let dprQuery: MediaQueryList | undefined;
   const scheme = window.matchMedia("(prefers-color-scheme: dark)");
-  scheme.addEventListener("change", resize);
-  void document.fonts?.ready.then(schedule);
-  resize();
+  const onDpr = () => {
+    resize();
+    watchDpr();
+  };
+  const watchDpr = () => {
+    dprQuery?.removeEventListener("change", onDpr);
+    dprQuery = window.matchMedia(
+      `(resolution: ${window.devicePixelRatio}dppx)`,
+    );
+    dprQuery.addEventListener("change", onDpr, { once: true });
+  };
+  const teardown = () => {
+    destroyed = true;
+    cancelAnimationFrame(anim);
+    cancelAnimationFrame(raf);
+    ro?.disconnect();
+    mo?.disconnect();
+    scheme.removeEventListener("change", resize);
+    dprQuery?.removeEventListener("change", onDpr);
+    canvas.remove();
+    overlay.remove();
+  };
+
+  try {
+    build();
+    ro = new ResizeObserver(resize);
+    ro.observe(container);
+    mo = new MutationObserver(resize);
+    mo.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "class"],
+    });
+    scheme.addEventListener("change", resize);
+    watchDpr();
+    void document.fonts?.ready.then(schedule);
+    resize();
+  } catch (e) {
+    teardown();
+    throw e;
+  }
 
   return {
     select,
     focus,
     setOptions(o) {
+      if (destroyed) return;
       options = { ...options, ...o };
       schedule();
     },
@@ -475,14 +438,9 @@ export function createMap(
     },
     resize,
     destroy() {
-      stopAnim();
-      cancelAnimationFrame(raf);
-      ro.disconnect();
-      mo.disconnect();
-      scheme.removeEventListener("change", resize);
+      if (destroyed) return;
       renderer.destroy();
-      canvas.remove();
-      overlay.remove();
+      teardown();
     },
   };
 }
