@@ -150,7 +150,7 @@ pub fn analyse(g: &Graph, report: &BuildReport) -> Analysis {
         })
         .collect();
 
-    let Value::Object(mut fields) = json!({
+    let Value::Object(fields) = json!({
         "build": {
             "entries": report.entries,
             "skipped_headwords": report.skipped_headwords,
@@ -201,7 +201,6 @@ pub fn analyse(g: &Graph, report: &BuildReport) -> Analysis {
     }) else {
         unreachable!()
     };
-    fields.remove("files");
 
     let metrics = Metrics {
         pagerank: pr.iter().map(|&p| p as f32).collect(),

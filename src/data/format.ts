@@ -48,11 +48,20 @@ export function decodeWords(buf: ArrayBuffer): Words {
       `WGW1: expected ${offsets[blocks]} bytes, got ${buf.byteLength}`,
     );
   }
+  let prevOff = 12 + 4 * (blocks + 1);
+  for (let k = 0; k <= blocks; k++) {
+    if (offsets[k]! < prevOff)
+      throw new Error(`WGW1: bad offset for block ${k}`);
+    prevOff = offsets[k]!;
+  }
 
   let at = 0;
   const varint = (): number => {
     let x = 0;
     for (let shift = 0; ; shift += 7) {
+      if (at >= bytes.length || shift > 28) {
+        throw new Error("WGW1: bad varint");
+      }
       const b = bytes[at++]!;
       x += (b & 0x7f) * 2 ** shift;
       if (b < 0x80) return x;
@@ -69,6 +78,9 @@ export function decodeWords(buf: ArrayBuffer): Words {
     for (let i = 0; i < count; i++) {
       const shared = i === 0 ? 0 : varint();
       const len = varint();
+      if (shared > cur.length || at + len > bytes.length) {
+        throw new Error("WGW1: corrupt block");
+      }
       const next = new Uint8Array(shared + len);
       next.set(cur.subarray(0, shared));
       next.set(bytes.subarray(at, at + len), shared);

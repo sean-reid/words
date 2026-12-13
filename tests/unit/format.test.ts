@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
+  type Graph,
+  type Metrics,
+  type Words,
   decodeGraph,
   decodeLayout,
   decodeMetrics,
@@ -35,11 +38,18 @@ const WORDS = [
 ];
 
 describe.skipIf(!out)("data format v1 from the wordgraph fixture", () => {
-  const words = decodeWords(bytes("words.bin"));
-  const graph = decodeGraph(bytes("graph.bin"));
-  const layout = decodeLayout(bytes("layout.bin"));
-  const metrics = decodeMetrics(bytes("metrics.bin"));
-  const meta = JSON.parse(readFileSync(join(out!, "meta.json"), "utf8"));
+  let words: Words;
+  let graph: Graph;
+  let layout: ReturnType<typeof decodeLayout>;
+  let metrics: Metrics;
+  let meta: Record<string, any>;
+  beforeAll(() => {
+    words = decodeWords(bytes("words.bin"));
+    graph = decodeGraph(bytes("graph.bin"));
+    layout = decodeLayout(bytes("layout.bin"));
+    metrics = decodeMetrics(bytes("metrics.bin"));
+    meta = JSON.parse(readFileSync(join(out!, "meta.json"), "utf8"));
+  });
   const id = (w: string) => {
     const i = words.find(w);
     expect(i, w).toBeGreaterThanOrEqual(0);
@@ -156,6 +166,22 @@ describe.skipIf(!out)("data format v1 from the wordgraph fixture", () => {
       expect(f.gzip).toBeGreaterThan(0);
       expect(f.sha256).toBe(createHash("sha256").update(raw).digest("hex"));
     }
+  });
+
+  it("rejects words.bin with bad offsets or a corrupt block", () => {
+    const good = bytes("words.bin");
+    const bad = good.slice(0);
+    new DataView(bad).setUint32(12, 0xffffff, true);
+    expect(() => decodeWords(bad)).toThrow(/WGW1/);
+    const swapped = good.slice(0);
+    const v = new DataView(swapped);
+    v.setUint32(12, v.getUint32(16, true) + 1, true);
+    expect(() => decodeWords(swapped)).toThrow(/WGW1/);
+    const corrupt = good.slice(0);
+    const first = new DataView(corrupt).getUint32(12, true);
+    new Uint8Array(corrupt)[first] = 0xff;
+    new Uint8Array(corrupt)[first + 1] = 0xff;
+    expect(() => decodeWords(corrupt).word(0)).toThrow(/WGW1/);
   });
 
   it("rejects a wrong magic and a truncated file", () => {
