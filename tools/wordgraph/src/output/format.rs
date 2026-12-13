@@ -29,6 +29,13 @@
 //! clamped at 254) and flags (bit 0 kernel, 1 core, 2 grounding set, 3 function word,
 //! 4 self-loop).
 //!
+//! `structure.bin`, magic `WGS1`, written only for dictionaries that separate structural
+//! formulae from definitions (the file is listed in `meta.json` when present). After the
+//! header, for each node in id order a varint reference count, then per reference a varint
+//! tag, `role << 1 | literal`, followed by a varint: the target node id when literal is 0,
+//! otherwise the Unicode code point of a character that is not a headword. Roles: 0
+//! component (從X), 1 phonetic (X聲), 2 reading (讀若X), 3 form (象X), 4 variant (古文X).
+//!
 //! `meta.json`: format, source id, name, url and licence, the counts and summary
 //! statistics, `bands` (nodes per band) and `files`, each with its bytes, gzip size and
 //! sha256.
@@ -44,6 +51,19 @@ pub struct Metrics {
     pub depth: Vec<u8>,
     pub shortest_cycle: Vec<u8>,
     pub flags: Vec<u8>,
+}
+
+/// What a structural reference points at: a node, or a character that is not a headword.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Item {
+    Node(u32),
+    Literal(char),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ref {
+    pub role: u8,
+    pub to: Item,
 }
 
 pub fn varint(out: &mut Vec<u8>, mut x: u32) {
@@ -158,6 +178,27 @@ pub fn metrics(m: &Metrics) -> Vec<u8> {
     push_u32s(&mut out, m.scc.iter().copied());
     for bytes in [&m.band, &m.depth, &m.shortest_cycle, &m.flags] {
         out.extend_from_slice(bytes);
+    }
+    out
+}
+
+/// One list of references per node, in id order.
+pub fn structure(refs: &[Vec<Ref>]) -> Vec<u8> {
+    let mut out = header(b"WGS1", refs.len());
+    for list in refs {
+        varint(&mut out, list.len() as u32);
+        for r in list {
+            match r.to {
+                Item::Node(id) => {
+                    varint(&mut out, u32::from(r.role) << 1);
+                    varint(&mut out, id);
+                }
+                Item::Literal(c) => {
+                    varint(&mut out, u32::from(r.role) << 1 | 1);
+                    varint(&mut out, c as u32);
+                }
+            }
+        }
     }
     out
 }
@@ -301,5 +342,83 @@ mod tests {
         assert_eq!(&b[8 + 16..], [0, 3, 0, 255, 2, 0, 3, 0]);
         let w = words(&["a".to_string(), "b".to_string()]);
         assert_eq!(u32_at(&w, 12) % 4, 0);
+    }
+
+    fn decode_structure(b: &[u8]) -> Vec<Vec<Ref>> {
+        assert_eq!(&b[..4], b"WGS1");
+        let n = u32_at(b, 4) as usize;
+        let mut at = 8;
+        let mut out = Vec::new();
+        for _ in 0..n {
+            let count = read_varint(b, &mut at);
+            let mut list = Vec::new();
+            for _ in 0..count {
+                let tag = read_varint(b, &mut at);
+                let v = read_varint(b, &mut at);
+                let to = if tag & 1 == 0 {
+                    Item::Node(v)
+                } else {
+                    Item::Literal(char::from_u32(v).unwrap())
+                };
+                list.push(Ref {
+                    role: (tag >> 1) as u8,
+                    to,
+                });
+            }
+            out.push(list);
+        }
+        assert_eq!(at, b.len());
+        out
+    }
+
+    #[test]
+    fn structure_round_trips_nodes_and_literals() {
+        let r = |role, to| Ref { role, to };
+        let refs = vec![
+            vec![],
+            vec![r(0, Item::Node(0)), r(1, Item::Literal('\u{2f800}'))],
+            vec![r(4, Item::Node(300)), r(2, Item::Literal('工'))],
+            vec![],
+        ];
+        let b = structure(&refs);
+        assert_eq!(decode_structure(&b), refs);
+        assert_eq!(structure(&[vec![], vec![]]), b"WGS1\x02\0\0\0\0\0");
+    }
+
+    #[test]
+    fn the_shuowen_fixture_round_trips_through_the_graph_ids() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/shuowen-mini.tar.gz");
+        let s = crate::source::shuowen::parse(&path).unwrap();
+        let (g, _) = Graph::build(&s.entries, &[], &crate::language::SHUOWEN);
+        let g = g.sorted();
+        let refs: Vec<Vec<(u8, char)>> = s
+            .structure
+            .iter()
+            .map(|r| r.iter().map(|r| (r.role.code(), r.ch)).collect())
+            .collect();
+        let resolved = crate::output::resolve_structure(&s.entries, &refs, &g.words);
+        let decoded = decode_structure(&structure(&resolved));
+        assert_eq!(decoded, resolved);
+        assert_eq!(decoded.len(), g.n());
+        let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+        let shown = |at: usize| -> Vec<(u8, String)> {
+            decoded[at]
+                .iter()
+                .map(|r| match r.to {
+                    Item::Node(n) => (r.role, g.words[n as usize].clone()),
+                    Item::Literal(c) => (r.role, format!("literal {c}")),
+                })
+                .collect()
+        };
+        let got = shown(id("祏"));
+        assert!(got.contains(&(0, "literal 示".to_string())), "{got:?}");
+        assert!(got.contains(&(1, "literal 石".to_string())), "{got:?}");
+        assert!(
+            decoded
+                .iter()
+                .flatten()
+                .any(|r| matches!(r.to, Item::Node(_)))
+        );
     }
 }

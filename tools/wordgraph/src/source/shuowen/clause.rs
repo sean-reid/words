@@ -13,6 +13,13 @@ pub enum Role {
     Variant,
 }
 
+impl Role {
+    /// The role number in structure.bin.
+    pub fn code(self) -> u8 {
+        self as u8
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Reference {
     pub ch: char,
