@@ -1,36 +1,16 @@
+use super::format::Metrics;
+use super::timed;
 use crate::graph::{BuildReport, Graph};
 use crate::metrics::{cliques, components, cycles, grounding, kernel, pagerank};
-use crate::render;
-use flate2::{Compression, write::GzEncoder};
-use serde_json::json;
-use std::io::Write;
-use std::time::Instant;
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 
-/// The most used words, left out of the layout backbone because they link everything to everything.
-const HUBS: usize = 100;
+pub const BANDS: usize = 5;
 
-fn timed<T>(label: &str, f: impl FnOnce() -> T) -> T {
-    let t = Instant::now();
-    let r = f();
-    eprintln!("{label}: {:.1?}", t.elapsed());
-    r
-}
-
-fn gz_len(bytes: &[u8]) -> usize {
-    let mut e = GzEncoder::new(Vec::new(), Compression::best());
-    e.write_all(bytes).unwrap();
-    e.finish().unwrap().len()
-}
-
-fn write(
-    outdir: &str,
-    name: &str,
-    bytes: &[u8],
-    sizes: &mut Vec<serde_json::Value>,
-) -> anyhow::Result<()> {
-    std::fs::write(format!("{outdir}/{name}"), bytes)?;
-    sizes.push(json!({ "file": name, "bytes": bytes.len(), "gzip": gz_len(bytes) }));
-    Ok(())
+pub struct Analysis {
+    pub fields: Map<String, Value>,
+    pub metrics: Metrics,
+    pub pagerank: Vec<f64>,
 }
 
 fn top_by<T: PartialOrd + Copy>(g: &Graph, key: &[T], k: usize) -> Vec<(String, T)> {
@@ -46,15 +26,45 @@ fn words_of(g: &Graph, ids: &[u32]) -> Vec<String> {
     ids.iter().map(|&i| g.words[i as usize].clone()).collect()
 }
 
-pub fn run(g: &Graph, report: &BuildReport, outdir: &str) -> anyhow::Result<()> {
+fn pairs_of(g: &Graph, ps: impl Iterator<Item = (u32, u32)>) -> Vec<[String; 2]> {
+    ps.map(|(a, b)| [g.words[a as usize].clone(), g.words[b as usize].clone()])
+        .collect()
+}
+
+fn histogram(sets: &[Vec<u32>]) -> BTreeMap<usize, usize> {
+    let mut h = BTreeMap::new();
+    for c in sets {
+        *h.entry(c.len()).or_default() += 1;
+    }
+    h
+}
+
+fn longest_first(mut sets: Vec<Vec<u32>>) -> Vec<Vec<u32>> {
+    sets.sort_by_key(|c| std::cmp::Reverse(c.len()));
+    sets
+}
+
+/// Renumbers components so the largest is 0 and the rest follow by descending size.
+fn renumber(scc: &[u32], sizes: &[u32]) -> (Vec<u32>, usize) {
+    let mut order: Vec<u32> = (0..sizes.len() as u32).collect();
+    order.sort_by_key(|&c| std::cmp::Reverse(sizes[c as usize]));
+    let mut to = vec![0u32; sizes.len()];
+    for (new, &old) in order.iter().enumerate() {
+        to[old as usize] = new as u32;
+    }
+    let core_size = sizes[order[0] as usize] as usize;
+    (scc.iter().map(|&c| to[c as usize]).collect(), core_size)
+}
+
+pub fn analyse(g: &Graph, report: &BuildReport) -> Analysis {
     let n = g.n();
     let indeg: Vec<u32> = (0..n).map(|v| g.inn(v).len() as u32).collect();
     let outdeg: Vec<u32> = (0..n).map(|u| g.out(u).len() as u32).collect();
     let wcc = timed("wcc", || components::weak(g));
     let wsizes = components::sizes(&wcc);
-    let scc = timed("scc", || components::strong(g));
-    let ssizes = components::sizes(&scc);
-    let core_id = (0..ssizes.len()).max_by_key(|&c| ssizes[c]).unwrap() as u32;
+    let scc_raw = timed("scc", || components::strong(g));
+    let ssizes = components::sizes(&scc_raw);
+    let (scc, core_size) = renumber(&scc_raw, &ssizes);
     let kern = timed("kernel", || kernel::kernel(g));
     let depth = timed("depth", || kernel::depth(g, &kern));
     let pr = timed("pagerank", || pagerank::pagerank(g, 0.85, 60));
@@ -63,31 +73,25 @@ pub fn run(g: &Graph, report: &BuildReport, outdir: &str) -> anyhow::Result<()> 
     let girth = timed("shortest cycles", || {
         cycles::shortest_cycle_lengths(g, &scc)
     });
-    let mutual = cliques::mutual(g);
-    let cl = timed("cliques", || cliques::maximal_cliques(&mutual));
+    let cl = timed("cliques", || cliques::maximal_cliques(&cliques::mutual(g)));
     let (kg, kback) = g.induced(&kern);
     let ground_k = timed("grounding set", || grounding::grounding_set(&kg));
     assert!(grounding::is_acyclic_without(&kg, &ground_k));
     let ground: Vec<u32> = ground_k.iter().map(|&i| kback[i as usize]).collect();
+    let mut in_ground = vec![false; n];
+    for &u in &ground {
+        in_ground[u as usize] = true;
+    }
 
     let stop = crate::stopwords::flags(&g.words);
     let content: Vec<bool> = stop.iter().map(|&s| !s).collect();
     let (cg, _) = g.induced(&content);
     let c_outdeg: Vec<u32> = (0..cg.n()).map(|u| cg.out(u).len() as u32).collect();
-    let c_two = cycles::two_cycles(&cg);
+    let mut c_two = cycles::two_cycles(&cg);
     let c_cl = timed("content cliques", || {
         cliques::maximal_cliques(&cliques::mutual(&cg))
     });
-    let mut c_big = c_cl.clone();
-    c_big.sort_by_key(|c| std::cmp::Reverse(c.len()));
-    let mut c_hist = std::collections::BTreeMap::<usize, usize>::new();
-    for c in &c_cl {
-        *c_hist.entry(c.len()).or_default() += 1;
-    }
-    let pair_score =
-        |&(a, b): &(u32, u32)| std::cmp::Reverse(c_outdeg[a as usize].min(c_outdeg[b as usize]));
-    let mut c_two_ranked = c_two.clone();
-    c_two_ranked.sort_by_key(pair_score);
+    c_two.sort_by_key(|&(a, b)| std::cmp::Reverse(c_outdeg[a as usize].min(c_outdeg[b as usize])));
     let longest = (0..n)
         .max_by_key(|&v| (girth[v], std::cmp::Reverse(v)))
         .unwrap();
@@ -96,12 +100,6 @@ pub fn run(g: &Graph, report: &BuildReport, outdir: &str) -> anyhow::Result<()> 
     for &l in &girth {
         girth_hist[l as usize] += 1;
     }
-    let mut clique_hist = std::collections::BTreeMap::<usize, usize>::new();
-    for c in &cl {
-        *clique_hist.entry(c.len()).or_default() += 1;
-    }
-    let mut big_cliques = cl.clone();
-    big_cliques.sort_by_key(|c| std::cmp::Reverse(c.len()));
     let mut islands: Vec<u32> = (0..wsizes.len() as u32).collect();
     islands.sort_by_key(|&c| std::cmp::Reverse(wsizes[c as usize]));
     let island_examples: Vec<Vec<String>> = islands[1..]
@@ -123,18 +121,9 @@ pub fn run(g: &Graph, report: &BuildReport, outdir: &str) -> anyhow::Result<()> 
         .map(|u| g.words[u].clone())
         .collect();
 
-    let backbone = timed("backbone", || crate::backbone::sparsify(g, HUBS, 0.5));
-    let weights = crate::embed::fuzzy_weights(n, &backbone);
-    let params = crate::embed::Params {
-        epochs: 400,
-        negatives: 5,
-        seed: 7,
-    };
-    let embedding = timed("embed", || crate::embed::embed(n, &weights, &params));
-    let core: Vec<bool> = scc.iter().map(|&c| c == core_id).collect();
     let band: Vec<u8> = (0..n)
         .map(|u| {
-            if core[u] {
+            if scc[u] == 0 {
                 0
             } else if kern[u] {
                 1
@@ -147,46 +136,21 @@ pub fn run(g: &Graph, report: &BuildReport, outdir: &str) -> anyhow::Result<()> 
             }
         })
         .collect();
-    let pos = crate::rings::rings(&embedding, &band, 5, 0.04);
-    timed("render", || {
-        render::png(&format!("{outdir}/layout.png"), &pos, &core, 2000)
-    })?;
+    let mut band_counts = vec![0usize; BANDS];
+    for &b in &band {
+        band_counts[b as usize] += 1;
+    }
+    let flags: Vec<u8> = (0..n)
+        .map(|u| {
+            u8::from(kern[u])
+                | u8::from(scc[u] == 0) << 1
+                | u8::from(in_ground[u]) << 2
+                | u8::from(stop[u]) << 3
+                | u8::from(g.self_loop[u]) << 4
+        })
+        .collect();
 
-    let mut sizes = Vec::new();
-    let words_blob = g.words.join("\n");
-    write(outdir, "words.txt", words_blob.as_bytes(), &mut sizes)?;
-    let mut csr = Vec::new();
-    for &x in g.out_off.iter().chain(&g.out_adj) {
-        csr.extend_from_slice(&x.to_le_bytes());
-    }
-    write(outdir, "graph.bin", &csr, &mut sizes)?;
-    let mut delta = Vec::new();
-    for u in 0..n {
-        let mut prev = 0u32;
-        varint(&mut delta, g.out(u).len() as u32);
-        for &v in g.out(u) {
-            varint(&mut delta, v - prev);
-            prev = v;
-        }
-    }
-    write(outdir, "graph.varint.bin", &delta, &mut sizes)?;
-    let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
-    for p in &pos {
-        for k in 0..2 {
-            lo[k] = lo[k].min(p[k]);
-            hi[k] = hi[k].max(p[k]);
-        }
-    }
-    let mut lay = Vec::new();
-    for p in &pos {
-        for k in 0..2 {
-            let q = ((p[k] - lo[k]) / (hi[k] - lo[k]).max(1e-9) * 65535.0) as u16;
-            lay.extend_from_slice(&q.to_le_bytes());
-        }
-    }
-    write(outdir, "layout.bin", &lay, &mut sizes)?;
-
-    let meta = json!({
+    let Value::Object(fields) = json!({
         "build": {
             "entries": report.entries,
             "skipped_headwords": report.skipped_headwords,
@@ -196,6 +160,7 @@ pub fn run(g: &Graph, report: &BuildReport, outdir: &str) -> anyhow::Result<()> 
         },
         "nodes": n,
         "edges": g.m(),
+        "bands": band_counts,
         "self_loops": g.self_loop.iter().filter(|&&b| b).count(),
         "never_used": outdeg.iter().filter(|&&d| d == 0).count(),
         "undefined": indeg.iter().filter(|&&d| d == 0).count(),
@@ -208,44 +173,82 @@ pub fn run(g: &Graph, report: &BuildReport, outdir: &str) -> anyhow::Result<()> 
         "giant_component": wsizes.iter().max(),
         "islands": island_examples,
         "strong_components": ssizes.len(),
-        "core": ssizes[core_id as usize],
+        "core": core_size,
         "nontrivial_sccs": ssizes.iter().filter(|&&s| s > 1).count(),
         "kernel": kern.iter().filter(|&&k| k).count(),
         "grounding_set": ground.len(),
         "grounding_sample": words_of(g, &ground[..ground.len().min(40)]),
         "two_cycles": two.len(),
-        "two_cycle_sample": two.iter().take(30).map(|&(a, b)| [g.words[a as usize].clone(), g.words[b as usize].clone()]).collect::<Vec<_>>(),
+        "two_cycle_sample": pairs_of(g, two.iter().copied().take(30)),
         "three_cycles": three,
         "shortest_cycle_hist": girth_hist,
         "longest_shortest_cycle": words_of(g, &longest_cycle),
         "cliques": cl.len(),
-        "clique_hist": clique_hist,
-        "largest_cliques": big_cliques.iter().take(10).map(|c| words_of(g, c)).collect::<Vec<_>>(),
+        "clique_hist": histogram(&cl),
+        "largest_cliques": longest_first(cl).iter().take(10).map(|c| words_of(g, c)).collect::<Vec<_>>(),
         "function_words": stop.iter().filter(|&&s| s).count(),
         "content": {
             "top_used": top_by(&cg, &c_outdeg, 25),
             "two_cycles": c_two.len(),
-            "two_cycle_top": c_two_ranked.iter().take(30).map(|&(a, b)| [cg.words[a as usize].clone(), cg.words[b as usize].clone()]).collect::<Vec<_>>(),
+            "two_cycle_top": pairs_of(&cg, c_two.iter().copied().take(30)),
             "cliques": c_cl.len(),
-            "clique_hist": c_hist,
-            "largest_cliques": c_big.iter().take(15).map(|c| words_of(&cg, c)).collect::<Vec<_>>(),
+            "clique_hist": histogram(&c_cl),
+            "largest_cliques": longest_first(c_cl).iter().take(15).map(|c| words_of(&cg, c)).collect::<Vec<_>>(),
         },
         "max_depth": max_depth,
         "deepest": deepest,
         "unreachable_from_kernel": depth.iter().filter(|d| d.is_none()).count(),
-        "files": sizes,
-    });
-    std::fs::write(
-        format!("{outdir}/meta.json"),
-        serde_json::to_string_pretty(&meta)?,
-    )?;
-    Ok(())
+    }) else {
+        unreachable!()
+    };
+
+    let metrics = Metrics {
+        pagerank: pr.iter().map(|&p| p as f32).collect(),
+        scc,
+        band,
+        depth: depth
+            .iter()
+            .map(|d| d.map_or(255, |d| d.min(254) as u8))
+            .collect(),
+        shortest_cycle: girth.iter().map(|&l| l.min(254) as u8).collect(),
+        flags,
+    };
+    Analysis {
+        fields,
+        metrics,
+        pagerank: pr,
+    }
 }
 
-fn varint(out: &mut Vec<u8>, mut x: u32) {
-    while x >= 0x80 {
-        out.push((x as u8) | 0x80);
-        x >>= 7;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::tiny;
+
+    fn report() -> BuildReport {
+        BuildReport {
+            entries: 0,
+            skipped_headwords: 0,
+            tokens: 0,
+            resolved_tokens: 0,
+            unresolved_top: vec![],
+        }
     }
-    out.push(x as u8);
+
+    #[test]
+    fn core_is_component_zero_and_bands_follow() {
+        let mut g = tiny(7, &[(0, 1), (1, 2), (2, 0), (3, 4), (4, 3), (1, 5)]);
+        g.self_loop[6] = true;
+        let a = analyse(&g, &report());
+        let m = &a.metrics;
+        assert_eq!(&m.scc[..3], [0, 0, 0]);
+        assert_eq!(m.scc[3], m.scc[4]);
+        assert_eq!(m.band[0], 0);
+        assert_eq!(m.flags[0] & 0b11, 0b11);
+        assert_eq!(m.flags[6] >> 4, 1);
+        assert_eq!(m.shortest_cycle[0], 3);
+        assert_eq!(m.shortest_cycle[3], 2);
+        assert_eq!(m.shortest_cycle[5], 0);
+        assert_eq!(m.depth[5], 1);
+    }
 }

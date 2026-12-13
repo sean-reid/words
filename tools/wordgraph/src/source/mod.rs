@@ -7,8 +7,6 @@ pub struct Entry {
     pub text: String,
 }
 
-/// Static facts about a supported dictionary.
-#[allow(dead_code)]
 pub struct Info {
     pub id: &'static str,
     pub name: &'static str,
@@ -16,10 +14,17 @@ pub struct Info {
     pub licence: &'static str,
 }
 
-#[allow(dead_code)]
-pub const SOURCES: &[Info] = &[Info {
-    id: "wordnet",
-    name: "Princeton WordNet 3.1",
-    url: "https://wordnet.princeton.edu/",
-    licence: "WordNet 3.1 licence",
-}];
+pub const SOURCES: &[Info] = &[
+    Info {
+        id: "webster-1913",
+        name: "Webster's Revised Unabridged Dictionary (1913)",
+        url: "https://www.gutenberg.org/ebooks/29765",
+        licence: "Public domain",
+    },
+    Info {
+        id: "wordnet",
+        name: "Princeton WordNet 3.1",
+        url: "https://wordnet.princeton.edu/",
+        licence: "WordNet 3.1 licence",
+    },
+];

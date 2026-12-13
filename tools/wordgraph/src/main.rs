@@ -4,36 +4,37 @@ mod graph;
 mod lemma;
 mod metrics;
 mod output;
-mod render;
 mod rings;
 mod source;
 mod stopwords;
 
-use anyhow::{Context, bail};
+use anyhow::bail;
 use std::path::Path;
 use std::time::Instant;
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let [_, source, input, outdir] = args.as_slice() else {
-        bail!("usage: wordgraph <webster1913|wordnet> <input> <outdir>");
+        bail!("usage: wordgraph <source> <input> <outdir>");
+    };
+    let Some(info) = source::SOURCES.iter().find(|s| s.id == source) else {
+        let ids: Vec<&str> = source::SOURCES.iter().map(|s| s.id).collect();
+        bail!("unknown source {source}; known: {}", ids.join(", "));
     };
     let t = Instant::now();
-    let entries = match source.as_str() {
-        "webster1913" => {
-            let text =
-                std::fs::read_to_string(input).with_context(|| format!("reading {input}"))?;
-            source::webster::parse(&text)
-        }
-        "wordnet" => source::wordnet::parse(Path::new(input))?,
-        other => bail!("unknown source {other}"),
+    let input = Path::new(input);
+    let entries = match info.id {
+        "webster-1913" => source::webster::parse(input)?,
+        "wordnet" => source::wordnet::parse(input)?,
+        other => bail!("no parser for {other}"),
     };
     eprintln!("parse: {} entries in {:.1?}", entries.len(), t.elapsed());
     if entries.is_empty() {
-        bail!("no entries found in {input}; is it the right input for {source}?");
+        bail!("no entries found in {}", input.display());
     }
     let t = Instant::now();
     let (g, report) = graph::Graph::build(&entries);
+    let g = g.sorted();
     eprintln!(
         "graph: {} nodes, {} edges in {:.1?}",
         g.n(),
@@ -41,8 +42,8 @@ fn main() -> anyhow::Result<()> {
         t.elapsed()
     );
     if g.n() < 2 {
-        bail!("only {} usable headwords in {input}", g.n());
+        bail!("only {} usable headwords in {}", g.n(), input.display());
     }
     std::fs::create_dir_all(outdir)?;
-    output::run(&g, &report, outdir)
+    output::run(&g, &report, info, outdir)
 }
