@@ -389,7 +389,8 @@ export function createMap(
 
   function showPath(ids: number[] | null) {
     if (destroyed) return;
-    path = ids && ids.length > 1 ? ids.filter((i) => i >= 0 && i < n) : null;
+    const valid = ids?.filter((i) => i >= 0 && i < n) ?? [];
+    path = valid.length > 1 ? valid : null;
     schedule();
     if (!path || !width) return;
     const k = baseScale(width, height) * view.z;
