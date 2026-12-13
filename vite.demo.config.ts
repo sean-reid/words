@@ -14,7 +14,8 @@ export default defineConfig({
           const dir = process.env.WORDGRAPH_OUT;
           const file = (req.url ?? "").replace(/^\/|\?.*$/g, "");
           if (!dir || !/^[a-z]+\.bin$/.test(file)) return next();
-          createReadStream(join(dir, file)).pipe(res);
+          res.setHeader("content-type", "application/octet-stream");
+          createReadStream(join(dir, file)).on("error", next).pipe(res);
         });
       },
     },

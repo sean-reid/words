@@ -39,8 +39,32 @@ test("search, word view, list links and the path finder", async ({
   await expect(word.getByRole("heading", { level: 1 })).toHaveText("star");
   await expect(page).toHaveURL(/\/demo\/star$/);
 
+  const modified = await page.evaluate(() => {
+    const a = document.querySelector<HTMLAnchorElement>("#word .ws-words a")!;
+    let prevented: boolean | undefined;
+    addEventListener(
+      "click",
+      (e) => {
+        prevented = e.defaultPrevented;
+        e.preventDefault();
+      },
+      { once: true },
+    );
+    a.dispatchEvent(
+      new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: true,
+      }),
+    );
+    return prevented;
+  });
+  expect(modified).toBe(false);
+  await expect(page).toHaveURL(/\/demo\/star$/);
+
   await word.getByRole("link", { name: "Close" }).click();
   await expect(word.getByRole("heading")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/demo\/$/);
 
   const from = page.getByLabel("From");
   const to = page.getByLabel("To");
