@@ -200,7 +200,7 @@ fn absorb(scan: &mut Scan, line: Line, code: &str, entry_forms: bool, capital_na
 mod tests {
     use super::*;
     use crate::graph::Graph;
-    use crate::language::{ENGLISH, FRENCH};
+    use crate::language::{DUTCH, ENGLISH, FRENCH};
 
     const FIXTURE: &str = include_str!("../../tests/fixtures/wiktionary.jsonl");
 
@@ -328,8 +328,12 @@ mod tests {
     const DE: &str = include_str!("../../tests/fixtures/wiktionary-de.jsonl");
     const RU: &str = include_str!("../../tests/fixtures/wiktionary-ru.jsonl");
 
+    const NL: &str = include_str!("../../tests/fixtures/wiktionary-nl.jsonl");
+    const NATIVE: [(&str, &str); 4] = [(FR, "fr"), (DE, "de"), (RU, "ru"), (NL, "nl")];
+
     fn native(data: &str, code: &str, entry_forms: bool) -> Scan {
-        scan_lines(data.as_bytes(), code, entry_forms, code == "ru").unwrap()
+        let names = ["ru", "nl"].contains(&code);
+        scan_lines(data.as_bytes(), code, entry_forms, names).unwrap()
     }
 
     fn has_pair(s: &Scan, form: &str, base: &str) -> bool {
@@ -349,7 +353,7 @@ mod tests {
 
     #[test]
     fn redirect_lines_have_no_word_and_are_not_malformed() {
-        for (data, code) in [(FR, "fr"), (DE, "de"), (RU, "ru")] {
+        for (data, code) in NATIVE {
             let s = native(data, code, false);
             assert_eq!(s.malformed, 0);
             let redirects: String = data
@@ -453,5 +457,35 @@ mod tests {
             ..FRENCH
         };
         assert_eq!(edges(&plain), (false, 0));
+    }
+
+    fn linked(lang: &Language, data: &str, from: &str, to: &str, entry_forms: bool) -> bool {
+        let s = scan_lines(data.as_bytes(), lang.code, entry_forms, lang.capital_names).unwrap();
+        let (g, _) = Graph::build(&s.entries, &s.forms, lang);
+        let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+        g.out(id(from)).contains(&(id(to) as u32))
+    }
+
+    fn drops_name_keeps_word(lang: &Language, data: &str, name: &str, word: &str) {
+        let kept = scan_lines(data.as_bytes(), lang.code, false, lang.capital_names).unwrap();
+        assert!(text_of(&kept, name).is_empty(), "{name}");
+        assert!(!text_of(&kept, word).is_empty(), "{word}");
+        let all = scan_lines(data.as_bytes(), lang.code, false, false).unwrap();
+        assert!(!text_of(&all, name).is_empty(), "{name}");
+    }
+
+    #[test]
+    fn dutch_plurals_link_through_form_of_entries_and_the_forms_list() {
+        let s = native(NL, "nl", false);
+        assert!(has_pair(&s, "computersystemen", "computersysteem"));
+        assert!(linked(
+            &DUTCH,
+            NL,
+            "computersysteem",
+            "systeembeheer",
+            false
+        ));
+        assert!(linked(&DUTCH, NL, "computersysteem", "systeembeheer", true));
+        drops_name_keeps_word(&DUTCH, NL, "Bangkokker", "systeembeheer");
     }
 }

@@ -30,7 +30,7 @@ fn main() -> anyhow::Result<()> {
         "webster-1913" => (source::webster::parse(input)?, Vec::new()),
         "wordnet" => (source::wordnet::parse(input)?, Vec::new()),
         "wiktionary-en" => source::wiktionary::parse(input, info.lang, false)?,
-        "wiktionary-fr" | "wiktionary-de" | "wiktionary-ru" => {
+        "wiktionary-fr" | "wiktionary-de" | "wiktionary-ru" | "wiktionary-nl" => {
             source::wiktionary::parse(input, info.lang, true)?
         }
         "toki-pona" => (source::toki_pona::parse(input)?, Vec::new()),

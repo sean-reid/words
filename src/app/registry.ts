@@ -20,6 +20,7 @@ const LANGUAGES: Language[] = [
   { code: "fr", native: "Français", english: "French" },
   { code: "de", native: "Deutsch", english: "German" },
   { code: "ru", native: "Русский", english: "Russian" },
+  { code: "nl", native: "Nederlands", english: "Dutch" },
   { code: "tok", native: "Toki Pona", english: "Toki Pona" },
 ];
 
@@ -30,6 +31,7 @@ const ENTRIES: Record<string, Entry> = {
   "wiktionary-fr": { lang: "fr", name: "Wiktionnaire", nameLang: "fr" },
   "wiktionary-de": { lang: "de", name: "Wiktionary (Deutsch)", nameLang: "de" },
   "wiktionary-ru": { lang: "ru", name: "Викисловарь", nameLang: "ru" },
+  "wiktionary-nl": { lang: "nl", name: "WikiWoordenboek", nameLang: "nl" },
   "toki-pona": { lang: "tok", name: "lipu Linku", nameLang: "tok" },
   shuowen: {
     lang: "lzh",
