@@ -13,7 +13,9 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p worker/tsconfig.json",
     "test": "vitest run",
     "size": "node scripts/size.mjs",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "demo": "node scripts/demo.mjs",
+    "test:demo": "playwright test -c playwright.demo.config.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261210.1",
