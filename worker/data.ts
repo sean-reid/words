@@ -128,24 +128,21 @@ export async function handleData(
     if (parsed !== "ignore") range = parsed;
   }
 
-  let obj = await env.DATA.get(key, { onlyIf: h, range });
+  const obj = await env.DATA.get(key, { range });
   if (!obj) return notFound();
 
-  if (!("body" in obj)) {
-    const status = preconditionStatus(h, obj);
+  const status = preconditionStatus(h, obj);
+  if (status !== 200) {
+    await obj.body.cancel();
     if (status === 412) return new Response(null, { status });
-    if (status === 304) {
-      return new Response(null, {
-        status,
-        headers: {
-          etag: obj.httpEtag,
-          "cache-control": cacheControl(key),
-          "last-modified": obj.uploaded.toUTCString(),
-        },
-      });
-    }
-    obj = await env.DATA.get(key, { range });
-    if (!obj || !("body" in obj)) return notFound();
+    return new Response(null, {
+      status,
+      headers: {
+        etag: obj.httpEtag,
+        "cache-control": cacheControl(key),
+        "last-modified": obj.uploaded.toUTCString(),
+      },
+    });
   }
 
   const headers = new Headers({
