@@ -191,6 +191,7 @@ export function createLoader(base = "/data", fetcher: typeof fetch = fetch) {
                   );
                   return decodeStructure(buf, words.n);
                 } catch {
+                  structures.delete(id);
                   return null;
                 }
               })

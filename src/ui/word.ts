@@ -120,8 +120,12 @@ export function renderWord(el: HTMLElement, ctx: WordContext): void {
   );
 
   void data.structure?.().then((s) => {
-    const line = s && structureLine(s, id, data);
-    if (line && h1.isConnected) (note ? cap : lede).after(line);
+    try {
+      const line = s && structureLine(s, id, data);
+      if (line && h1.isConnected) (note ? cap : lede).after(line);
+    } catch {
+      /* a bad structure file leaves the page without the line */
+    }
   });
 
   el.classList.add("ws-word");
