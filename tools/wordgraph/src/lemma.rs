@@ -167,35 +167,57 @@ impl Token<'_> {
     }
 }
 
-/// Splits definition text into alphabetic tokens that keep their case; hyphens and apostrophes separate.
+const CLITICS: &[&str] = &["s", "t", "d", "m", "ll", "re", "ve"];
+
+/// Splits definition text into alphabetic tokens that keep their case; hyphens and apostrophes
+/// separate. Pieces that are not words are dropped: a run glued to digits (NH3, 19th), a run led
+/// by a hyphen that follows no letter (-yl), and an apostrophe clitic ('s, 't, 're).
 pub fn tokens(text: &str) -> Vec<Token<'_>> {
     let mut out = Vec::new();
     let mut starts_sentence = true;
     let mut gap_from = 0;
     let mut chars = text.char_indices().peekable();
     while let Some((s, c)) = chars.next() {
-        if !c.is_alphabetic() {
+        if !c.is_alphanumeric() {
             continue;
         }
         let mut e = s + c.len_utf8();
         while let Some(&(i, c)) = chars.peek() {
-            if !c.is_alphabetic() {
+            if !c.is_alphanumeric() {
                 break;
             }
             e = i + c.len_utf8();
             chars.next();
         }
-        if text[gap_from..s].contains(['.', '!', '?', ';', ':', '\n']) {
+        let gap = &text[gap_from..s];
+        if gap.contains(['.', '!', '?', ';', ':', '\n']) {
             starts_sentence = true;
         }
+        let word = &text[s..e];
+        let drop = !word.chars().all(char::is_alphabetic)
+            || hyphen_led(text, s)
+            || (gap == "'" || gap == "\u{2019}")
+                && gap_from > 0
+                && CLITICS.contains(&word.to_lowercase().as_str());
         gap_from = e;
-        out.push(Token {
-            word: &text[s..e],
-            starts_sentence,
-        });
+        if !drop {
+            out.push(Token {
+                word,
+                starts_sentence,
+            });
+        }
         starts_sentence = false;
     }
     out
+}
+
+/// The run at `start` follows a hyphen that is not joined to a letter before it.
+fn hyphen_led(text: &str, start: usize) -> bool {
+    let mut before = text[..start].chars().rev();
+    before.next() == Some('-')
+        && before
+            .next()
+            .is_none_or(|c| !c.is_alphanumeric() && c != '-')
 }
 
 #[cfg(test)]
@@ -306,7 +328,37 @@ mod tests {
             .iter()
             .map(|t| t.word)
             .collect();
-        assert_eq!(t, ["A", "hunting", "they", "re", "Obs", "preëminent"]);
+        assert_eq!(t, ["A", "hunting", "they", "Obs", "preëminent"]);
+    }
+
+    fn words(text: &str) -> Vec<&str> {
+        tokens(text).iter().map(|t| t.word).collect()
+    }
+
+    #[test]
+    fn drops_runs_glued_to_digits() {
+        assert_eq!(
+            words("the 19th century; NH3 and H2O, 3d art, cast 2x"),
+            ["the", "century", "and", "art", "cast"]
+        );
+    }
+
+    #[test]
+    fn drops_hyphen_led_suffix_mentions() {
+        assert_eq!(
+            words("the suffix -yl, (-ness) or --ish; well-known, a-hunting, - dash"),
+            [
+                "the", "suffix", "or", "ish", "well", "known", "a", "hunting", "dash"
+            ]
+        );
+    }
+
+    #[test]
+    fn drops_apostrophe_clitics_but_keeps_the_stem() {
+        assert_eq!(
+            words("the Lord's table, don't, 'tis, she'll, o'clock"),
+            ["the", "Lord", "table", "don", "tis", "she", "o", "clock"]
+        );
     }
 
     #[test]
