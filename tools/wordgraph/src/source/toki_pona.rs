@@ -85,6 +85,20 @@ mod tests {
     }
 
     #[test]
+    fn builds_edges_from_toki_pona_text_and_none_from_fallbacks() {
+        let entries = parse_str(SAMPLE).unwrap();
+        let (g, _) = crate::graph::Graph::build(&entries, &[], &crate::language::TOKI_PONA);
+        let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+        assert_eq!(g.n(), 17);
+        assert!(g.out(id("ijo")).contains(&(id("ala") as u32)));
+        assert!(g.out(id("li")).contains(&(id("ala") as u32)));
+        assert_eq!(g.inn(id("pona")).len(), 0);
+        assert_eq!(g.inn(id("tan")).len(), 0);
+        let flags = crate::language::TOKI_PONA.flags(&g.words);
+        assert!(flags[id("li")] && !flags[id("ijo")]);
+    }
+
+    #[test]
     fn rejects_input_that_is_not_a_table_of_strings() {
         assert!(parse_str("a = [1, 2]").is_err());
     }
