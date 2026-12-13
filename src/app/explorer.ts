@@ -43,6 +43,9 @@ const idle = (): boolean => {
   return !at || at === document.body || at.matches("aside > h1");
 };
 
+/** Dictionaries whose words are legitimately shorter than three letters. */
+const MIN_LABEL: Record<string, number> = { "toki-pona": 2 };
+
 export function mountExplorer(host: Host, data: Dataset): () => void {
   const undo: (() => void)[] = [];
   const teardown = () => {
@@ -69,6 +72,7 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
   try {
     map = createMap(host.map, mapData(data), {
       hideFunctionWords: !host.settings.get().functionWords,
+      minLabel: MIN_LABEL[dict],
     });
     onExit(() => map?.destroy());
   } catch {

@@ -36,6 +36,8 @@ export { NEIGHBOURHOOD_CAP };
 
 export interface MapOptions {
   hideFunctionWords?: boolean;
+  /** Words shorter than this many letters get no label. Default 3. */
+  minLabel?: number;
 }
 export interface MapView {
   select(id: number | null): void;
@@ -223,7 +225,7 @@ export function createMap(
     let shown = 0;
     let visible = 0;
     const onPath = path && new Set(path);
-    const budget = labelBudget(width, height, view.z);
+    const budget = labelBudget(width, height, view.z, n);
     const label = (id: number, font: string, fill: string, lift: number) => {
       const text = wordOf(id);
       ctx.font = font;
@@ -251,7 +253,7 @@ export function createMap(
       });
     }
     const consider = (id: number): boolean => {
-      if (wordOf(id).length < 3) return false;
+      if (wordOf(id).length < (options.minLabel ?? 3)) return false;
       visible++;
       if (
         id !== selected &&

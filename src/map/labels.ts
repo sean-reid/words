@@ -77,6 +77,17 @@ export class Collider {
 }
 
 // How many word labels the view should carry: few when zoomed out, more as it magnifies.
-export function labelBudget(w: number, h: number, zoom: number): number {
-  return Math.round(Math.min((w * h) / 14000, 22 + 28 * Math.log2(zoom)));
+// A small map may carry every word, since the collider already drops overlaps.
+export function labelBudget(
+  w: number,
+  h: number,
+  zoom: number,
+  n = Infinity,
+): number {
+  const base = 22 + 28 * Math.log2(zoom);
+  return Math.round(
+    Math.min((w * h) / 14000, n <= SMALL_MAP ? Math.max(base, n) : base),
+  );
 }
+
+const SMALL_MAP = 400;

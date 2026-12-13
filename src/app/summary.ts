@@ -104,6 +104,7 @@ const SOURCE_NAMES: Record<string, string> = {
   "webster-1913": "Project Gutenberg",
   wordnet: "Princeton WordNet",
   "wiktionary-en": "English Wiktionary",
+  "toki-pona": "lipu Linku",
 };
 const LICENCE_LINKS: Record<string, string> = {
   "CC BY-SA 4.0": "https://creativecommons.org/licenses/by-sa/4.0/",

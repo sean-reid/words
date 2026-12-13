@@ -56,6 +56,13 @@ describe("Collider", () => {
 });
 
 describe("labelBudget", () => {
+  it("lets a small map carry every word the screen can hold", () => {
+    expect(labelBudget(1200, 800, 1, 178)).toBe(
+      Math.min(178, Math.round((1200 * 800) / 14000)),
+    );
+    expect(labelBudget(1200, 800, 1, 90_000)).toBe(22);
+  });
+
   it("grows with zoom and shrinks on small screens", () => {
     expect(labelBudget(1200, 800, 8)).toBeGreaterThan(
       labelBudget(1200, 800, 1),
