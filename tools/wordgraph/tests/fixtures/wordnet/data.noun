@@ -1,0 +1,7 @@
+  1 Fixture licence header line one, skipped by the parser.
+  2 Fixture licence header line two, skipped by the parser.
+00000001 03 n 02 dog 0 domestic_dog 0 001 @ 00000002 n 0000 | a domesticated canine; "the dog barked"; "a loyal dog"  
+00000002 03 n 01 animal 0 000 | a living organism that feeds on organic matter  
+
+00000009 03 n 0a alpha 0 beta 0 gamma 0 delta 0 epsilon 0 zeta 0 eta 0 theta 0 iota 0 kappa 0 000 | a greek letter  
+00000010 03 n 01 inch 0 000 | a unit of length (used with "of"); a 5" board; "a normal example"  

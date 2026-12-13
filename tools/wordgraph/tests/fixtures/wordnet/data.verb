@@ -1,0 +1,5 @@
+  1 Fixture licence header line one, skipped by the parser.
+  2 Fixture licence header line two, skipped by the parser.
+00000003 29 v 02 run 0 Run 1 000 | move fast on foot; "run to the store"  
+00000004 29 v 01 bark 0 000 | make a sharp loud sound  
+00000008 29 v 01 sprint 0 002 @ 00000003 v 0000 + 04726275 n 0101 02 + 01 00 + 02 00 | run very fast; "sprint to the finish"  
