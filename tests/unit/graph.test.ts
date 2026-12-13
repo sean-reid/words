@@ -169,6 +169,19 @@ describe("shortestPath on hand-built graphs", () => {
   });
 });
 
+describe("neighbours on a graph with a self edge", () => {
+  it("leaves the word out of its own lists", () => {
+    const g = encodeGraph(3, [
+      [0, 0],
+      [0, 1],
+      [1, 0],
+      [2, 0],
+    ]);
+    const nb = neighbours(g, { pagerank: new Float32Array([3, 2, 1]) }, 0);
+    expect(nb).toEqual({ defined: [1, 2], helps: [1], mutual: [1] });
+  });
+});
+
 describe.skipIf(!out)("graph helpers on the wordgraph fixture", () => {
   let words: Words;
   let graph: Graph;
