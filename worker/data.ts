@@ -114,10 +114,27 @@ function preconditionStatus(
   return uploaded <= date("if-modified-since") ? 304 : 200;
 }
 
+type Trace = { outcome: string; marked: boolean };
+
 export async function handleData(
   request: Request,
   env: DataEnv,
   ctx: ExecutionContext,
+): Promise<Response> {
+  const trace: Trace = { outcome: "bypass", marked: false };
+  const response = await serve(request, env, ctx, trace);
+  response.headers.set(
+    DIAGNOSTIC,
+    `${trace.outcome}; marked=${trace.marked}; ae=${request.headers.get("accept-encoding") ?? ""}`,
+  );
+  return response;
+}
+
+async function serve(
+  request: Request,
+  env: DataEnv,
+  ctx: ExecutionContext,
+  trace: Trace,
 ): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response("method not allowed", {
@@ -146,6 +163,8 @@ export async function handleData(
   if (plain) {
     const cached = await caches.default.match(cacheKey);
     const hit = cached && revive(cached, wantsGzip);
+    trace.outcome = hit ? "hit" : cached ? "unusable" : "miss";
+    trace.marked = cached?.headers.get(MARKER) === STORED;
     if (hit) return hit;
   }
 
@@ -224,6 +243,8 @@ export async function handleData(
   );
   return new Response(served, init);
 }
+
+const DIAGNOSTIC = "x-words-cache";
 
 const MARKER = "x-words-encoding";
 const TYPE = "x-words-type";
