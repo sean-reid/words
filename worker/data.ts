@@ -69,22 +69,40 @@ const rangeNotSatisfiable = (size: number) =>
     headers: { "content-range": `bytes */${size}` },
   });
 
+const STORED = "gzip";
+
+function acceptsGzip(header: string | null): boolean {
+  let q = -1;
+  for (const part of (header ?? "").split(",")) {
+    const [name, ...params] = part.trim().toLowerCase().split(";");
+    if (name !== STORED && name !== "x-gzip" && name !== "*") continue;
+    const weight = params.find((p) => p.trim().startsWith("q="));
+    const value = weight ? Number(weight.trim().slice(2)) : 1;
+    if (name !== "*" || q < 0) q = Number.isNaN(value) ? 0 : value;
+  }
+  return q > 0;
+}
+
 const etags = (value: string) =>
   value.split(",").map((t) => t.trim().replace(/^W\//, ""));
 
-function preconditionStatus(h: Headers, obj: R2Object): 200 | 304 | 412 {
+function preconditionStatus(
+  h: Headers,
+  obj: R2Object,
+  etag: string,
+): 200 | 304 | 412 {
   const uploaded = Math.floor(obj.uploaded.getTime() / 1000) * 1000;
   const date = (name: string) => Date.parse(h.get(name) ?? "");
   const ifMatch = h.get("if-match");
   if (ifMatch !== null && ifMatch.trim() !== "*") {
-    if (!etags(ifMatch).includes(obj.httpEtag)) return 412;
+    if (!etags(ifMatch).includes(etag)) return 412;
   }
   const unmodifiedSince = date("if-unmodified-since");
   if (ifMatch === null && uploaded > unmodifiedSince) return 412;
   const ifNoneMatch = h.get("if-none-match");
   if (ifNoneMatch !== null) {
     const tags = etags(ifNoneMatch);
-    return tags.includes("*") || tags.includes(obj.httpEtag) ? 304 : 200;
+    return tags.includes("*") || tags.includes(etag) ? 304 : 200;
   }
   return uploaded <= date("if-modified-since") ? 304 : 200;
 }
@@ -113,33 +131,50 @@ export async function handleData(
     !h.has("if-modified-since") &&
     !h.has("if-match") &&
     !h.has("if-unmodified-since");
-  const encoded = key.split("/").map(encodeURIComponent).join("/");
-  const cacheKey = new Request(`${url.origin}/data/${encoded}`);
+  const wantsGzip = acceptsGzip(h.get("accept-encoding"));
+  const path = key.split("/").map(encodeURIComponent).join("/");
+  const cacheKey = new Request(
+    `${url.origin}/data/${path}?ae=${wantsGzip ? STORED : "identity"}`,
+  );
   if (plain) {
     const cached = await caches.default.match(cacheKey);
-    if (cached) return cached;
+    if (cached) return revive(cached);
   }
 
   let range: ByteRange | undefined;
   if (rangeHeader !== null) {
     const head = await env.DATA.head(key);
     if (!head) return notFound();
-    const parsed = parseRange(rangeHeader, head.size);
-    if (parsed === "unsatisfiable") return rangeNotSatisfiable(head.size);
-    if (parsed !== "ignore") range = parsed;
+    if (!head.httpMetadata?.contentEncoding) {
+      const parsed = parseRange(rangeHeader, head.size);
+      if (parsed === "unsatisfiable") return rangeNotSatisfiable(head.size);
+      if (parsed !== "ignore") range = parsed;
+    }
   }
 
   const obj = await env.DATA.get(key, { range });
   if (!obj) return notFound();
 
-  const status = preconditionStatus(h, obj);
+  const stored = obj.httpMetadata?.contentEncoding?.toLowerCase();
+  const decode = stored === STORED && !wantsGzip;
+  if (stored && stored !== STORED) {
+    await obj.body.cancel();
+    return new Response("unsupported content encoding", { status: 500 });
+  }
+  const etag = decode ? obj.httpEtag.replace(/"$/, '-id"') : obj.httpEtag;
+  const vary: Record<string, string> = stored
+    ? { vary: "Accept-Encoding" }
+    : {};
+
+  const status = preconditionStatus(h, obj, etag);
   if (status !== 200) {
     await obj.body.cancel();
     if (status === 412) return new Response(null, { status });
     return new Response(null, {
       status,
       headers: {
-        etag: obj.httpEtag,
+        etag,
+        ...vary,
         "cache-control": cacheControl(key),
         "last-modified": obj.uploaded.toUTCString(),
       },
@@ -147,24 +182,48 @@ export async function handleData(
   }
 
   const headers = new Headers({
-    etag: obj.httpEtag,
-    "accept-ranges": "bytes",
+    etag,
+    ...vary,
     "cache-control": cacheControl(key),
     "content-type": contentType(obj, key),
     "last-modified": obj.uploaded.toUTCString(),
   });
+  if (!stored) headers.set("accept-ranges", "bytes");
+  if (stored && !decode) headers.set("content-encoding", STORED);
   if (range) {
     const last = range.offset + range.length - 1;
     headers.set("content-range", `bytes ${range.offset}-${last}/${obj.size}`);
   }
-  headers.set("content-length", String(range ? range.length : obj.size));
+  if (!decode) {
+    headers.set("content-length", String(range ? range.length : obj.size));
+  }
 
   if (request.method === "HEAD") {
     await obj.body.cancel();
-    return new Response(null, { status: range ? 206 : 200, headers });
+    return new Response(null, {
+      status: range ? 206 : 200,
+      headers,
+      encodeBody: "manual",
+    });
   }
 
-  const res = new Response(obj.body, { status: range ? 206 : 200, headers });
-  if (plain) ctx.waitUntil(caches.default.put(cacheKey, res.clone()));
-  return res;
+  const body = decode
+    ? obj.body.pipeThrough(new DecompressionStream(STORED))
+    : obj.body;
+  const init: ResponseInit = {
+    status: range ? 206 : 200,
+    headers,
+    encodeBody: "manual",
+  };
+  if (!plain) return new Response(body, init);
+  const [served, kept] = body.tee();
+  ctx.waitUntil(caches.default.put(cacheKey, new Response(kept, init)));
+  return new Response(served, init);
 }
+
+const revive = (cached: Response) =>
+  new Response(cached.body, {
+    status: cached.status,
+    headers: cached.headers,
+    encodeBody: "manual",
+  });
