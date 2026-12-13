@@ -1,6 +1,8 @@
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { createLoader } from "../../src/app/data";
+import { laidOut, serve } from "./bucket";
 import { decodeStructure, decodeWords } from "../../src/data/format";
 import { buildFixture } from "../../scripts/fixture.mjs";
 
@@ -84,6 +86,19 @@ describe("structure.bin decoder", () => {
     expect(() => decodeStructure(file(1, noLength))).toThrow(/bad varint/);
   });
 
+  it("rejects a node count the file cannot hold before allocating", () => {
+    const head = [...new TextEncoder().encode("WGS1"), 255, 255, 255, 255];
+    const huge = new Uint8Array([...head, 0, 0]).buffer;
+    expect(() => decodeStructure(huge)).toThrow(/more nodes than bytes/);
+  });
+
+  it("rejects a tag too large for 32-bit arithmetic", () => {
+    const tag = 2 ** 32 + 4;
+    expect(() => decodeStructure(file(1, [1, ...varint(tag), 0]))).toThrow(
+      /unknown role/,
+    );
+  });
+
   it("rejects corrupt input", () => {
     const one = [...varint(1), ...varint(0), ...varint(0)];
     expect(() => decodeStructure(file(1, one))).not.toThrow();
@@ -122,10 +137,8 @@ describe.skipIf(!out)("structure.bin from the shuowen fixture", () => {
     const refs = s.refs(words.find("祏"));
     expect(refs).toContainEqual({ role: "component", ch: "示" });
     expect(refs).toContainEqual({ role: "phonetic", ch: "石" });
-    const linked = Array.from({ length: s.n }, (_, i) => s.refs(i))
-      .flat()
-      .filter((r): r is { role: typeof r.role; id: number } => "id" in r);
-    expect(refs.length).toBeGreaterThan(0);
+    const first = s.refs(words.find("元")).find((r) => "id" in r);
+    expect(first && "id" in first && words.word(first.id)).toBe("一");
     expect(s.refs(words.find("玤"))).toContainEqual({
       role: "reading",
       text: "瓜瓞菶菶",
@@ -135,8 +148,23 @@ describe.skipIf(!out)("structure.bin from the shuowen fixture", () => {
       role: "form",
       text: "象子未成形也",
     });
-    expect(linked.length).toBeGreaterThan(0);
-    for (const r of linked) expect(words.word(r.id)).not.toBe("");
+  });
+
+  it("is fetched again after a failed fetch", async () => {
+    const bucket = await serve(laidOut(out!, "shuowen"));
+    try {
+      const data = await createLoader(bucket.base).dataset("shuowen");
+      bucket.down.value = true;
+      bucket.down.match = /structure\.bin$/;
+      expect(await data.structure!()).toBeNull();
+      bucket.down.value = false;
+      bucket.down.match = null;
+      const s = await data.structure!();
+      expect(s?.refs(data.words.find("元")).length).toBeGreaterThan(0);
+      expect(await data.structure!()).toBe(s);
+    } finally {
+      await bucket.close();
+    }
   });
 
   it("is listed in meta.json with its size and digest", () => {

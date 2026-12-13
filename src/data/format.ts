@@ -283,6 +283,7 @@ export function decodeStructure(buf: ArrayBuffer, nodes?: number): Structure {
     throw new Error(`WGS1: ${n} nodes, expected ${nodes}`);
   }
   const bytes = new Uint8Array(buf);
+  if (n > bytes.length - 8) throw new Error("WGS1: more nodes than bytes");
   const strict = new TextDecoder("utf-8", { fatal: true });
   const offsets = new Uint32Array(n + 1);
   let at = 8;
@@ -311,8 +312,8 @@ export function decodeStructure(buf: ArrayBuffer, nodes?: number): Structure {
     offsets[u] = at;
     for (let k = varint(); k > 0; k--) {
       const tag = varint();
-      if (tag >> 2 >= ROLES.length) {
-        throw new Error(`WGS1: unknown role ${tag >> 2}`);
+      if (tag > 0x7fffffff || tag >> 2 >= ROLES.length) {
+        throw new Error(`WGS1: unknown role ${Math.floor(tag / 4)}`);
       }
       const v = varint();
       const kind = tag & 3;
