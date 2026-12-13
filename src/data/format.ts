@@ -56,10 +56,11 @@ export function decodeWords(buf: ArrayBuffer): Words {
   }
 
   let at = 0;
+  let end = 0;
   const varint = (): number => {
     let x = 0;
     for (let shift = 0; ; shift += 7) {
-      if (at >= bytes.length || shift > 28) {
+      if (at >= end || shift > 28) {
         throw new Error("WGW1: bad varint");
       }
       const b = bytes[at++]!;
@@ -73,12 +74,13 @@ export function decodeWords(buf: ArrayBuffer): Words {
     visit: (i: number, w: Uint8Array) => boolean,
   ): void => {
     at = offsets[k]!;
+    end = offsets[k + 1]!;
     let cur = new Uint8Array(0);
     const count = Math.min(BLOCK, n - k * BLOCK);
     for (let i = 0; i < count; i++) {
       const shared = i === 0 ? 0 : varint();
       const len = varint();
-      if (shared > cur.length || at + len > bytes.length) {
+      if (shared > cur.length || at + len > end) {
         throw new Error("WGW1: corrupt block");
       }
       const next = new Uint8Array(shared + len);
