@@ -43,8 +43,8 @@ describe.skipIf(!out)(
     it("shows the content lists until function words are included", () => {
       const [first] = meta.content.top_used[0]!;
       const [all] = meta.top_used[0]!;
-      expect(ranks(meta, false)).toContain(`<span>${first}</span>`);
-      expect(ranks(meta, true)).toContain(`<span>${all}</span>`);
+      expect(ranks(meta, false)).toContain(`>${first}</a>`);
+      expect(ranks(meta, true)).toContain(`>${all}</a>`);
       expect(ranks(meta, false)).not.toEqual(ranks(meta, true));
       expect(rings(meta, true).split("</li>").length).toBeGreaterThan(1);
     });
@@ -112,3 +112,28 @@ describe.skipIf(!out)(
     });
   },
 );
+
+describe("word links in the lists", () => {
+  const meta = {
+    id: "d",
+    top_used: [["a/b", 3]],
+    content: {
+      top_used: [['<i>"x"', 2]],
+      largest_cliques: [["..", "a b"]],
+    },
+    largest_cliques: [["..", "a b"]],
+  } as unknown as Meta;
+
+  it("links each word to its page and escapes the text", () => {
+    expect(ranks(meta, true)).toContain('<a href="/d/a%2Fb">a/b</a>');
+    expect(ranks(meta, false)).toContain(
+      '<a href="/d/%3Ci%3E%22x%22">&lt;i&gt;&quot;x&quot;</a>',
+    );
+  });
+
+  it("encodes dot-only words so they stay one path segment", () => {
+    expect(rings(meta, false)).toBe(
+      '<li><a href="/d/%2E%2E">..</a>, <a href="/d/a%20b">a b</a></li>',
+    );
+  });
+});

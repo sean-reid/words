@@ -25,17 +25,32 @@ export function startApp(): void {
   let token = 0;
   let page = 0;
   let unsubscribe: (() => void) | undefined;
+  let stopExplorer: (() => void) | undefined;
   let current: Route = { kind: "index" };
+  const search = $<HTMLInputElement>("search")!;
+
+  const lockSearch = (reason: string | null) => {
+    search.disabled = reason !== null;
+    search.placeholder = reason ?? "Find a word";
+    search.title = reason ?? "";
+    if (reason !== null) search.value = "";
+  };
+  lockSearch("Open a dictionary to search");
 
   const title = (...parts: string[]) =>
     (document.title = [...parts, "words"].join(" · "));
 
   const focusHeading = () =>
-    main.querySelector("h1")?.focus({ preventScroll: true });
+    main.querySelector<HTMLElement>("#word h1, h1")?.focus({
+      preventScroll: true,
+    });
 
   function leavePage(): number {
     unsubscribe?.();
     unsubscribe = undefined;
+    stopExplorer?.();
+    stopExplorer = undefined;
+    lockSearch("Open a dictionary to search");
     return ++page;
   }
 
@@ -86,6 +101,8 @@ export function startApp(): void {
 
   async function load(id: string, mine: number): Promise<void> {
     try {
+      const explorer = import("./explorer");
+      explorer.catch(() => {});
       const meta = await loader.meta(id);
       if (mine !== page) return;
       mountSummary(meta);
@@ -98,6 +115,21 @@ export function startApp(): void {
       if (mine !== page) return;
       progress.textContent = "";
       dataset.set(data);
+      const { mountExplorer } = await explorer;
+      if (mine !== page) return;
+      stopExplorer = mountExplorer(
+        {
+          map: $("map")!,
+          word: $("word")!,
+          path: $("path")!,
+          search,
+          navigate: (path) => router.navigate(path),
+          route: routeStore,
+          settings,
+        },
+        data,
+      );
+      lockSearch(null);
     } catch {
       if (mine === page) fail("this dictionary");
     }
@@ -155,5 +187,5 @@ export function startApp(): void {
     } else void showDict(r, mine);
   }
 
-  startRouter(render);
+  const router = startRouter(render);
 }
