@@ -27,8 +27,12 @@ pub struct Split {
     pub refs: Vec<Reference>,
 }
 
-const READING: [&str; 5] = ["讀若", "讀與", "讀如", "讀爲", "讀曰"];
-const VARIANT: [&str; 6] = ["古文", "籒文", "籀文", "小篆", "篆文", "或作"];
+const READING: [&str; 6] = ["讀若", "讀又若", "讀與", "讀如", "讀爲", "讀曰"];
+const VARIANT: [&str; 9] = [
+    "古文", "籒文", "籀文", "小篆", "篆文", "或从", "或從", "或爲", "或作",
+];
+const ALTERNATIVE: [&str; 4] = ["一曰", "或曰", "或說", "又"];
+const LEADS: [&str; 4] = ["亦", "皆", "並", "又"];
 const QUOTE_OPEN: [char; 3] = ['\u{201C}', '《', '\u{2018}'];
 const QUOTE_CLOSE: [char; 3] = ['\u{201D}', '》', '\u{2019}'];
 
@@ -82,7 +86,6 @@ enum Kind {
     Component,
     Phonetic,
     Form,
-    Omission,
 }
 
 /// The lone character of an "X，古文Y" pair, where X labels the variant that follows.
@@ -95,26 +98,63 @@ fn label_for_variant(clause: &str, next: Option<&&str>) -> Option<char> {
 
 fn classify(clause: &str, seen_structure: bool, later_sentence: bool) -> Option<Kind> {
     let bare = unquoted(clause);
-    let has = |pats: &[&str]| pats.iter().any(|p| bare.contains(p));
-    if has(&READING) {
+    let b = bare.trim();
+    let core = strip_any(b, &ALTERNATIVE);
+    let lead = strip_any(core, &LEADS);
+    if starts_any(core, &READING) {
         Some(Kind::Reading)
-    } else if bare.contains("之屬") {
+    } else if is_series(b) {
         Some(Kind::Series)
-    } else if has(&["或从", "或從"]) || has(&VARIANT) || bare.contains("或爲") {
+    } else if is_variant(lead) {
         Some(Kind::Variant)
-    } else if has(&["从", "從"])
-        && (!bare.ends_with('也') || later_sentence && bare.starts_with(['从', '從']))
+    } else if starts_any(lead, &["从", "從"])
+        && (!b.ends_with('也') || later_sentence && b.starts_with(['从', '從']))
     {
         Some(Kind::Component)
-    } else if seen_structure && is_phonetic(bare.strip_prefix("一曰").unwrap_or(&bare)) {
+    } else if seen_structure && is_phonetic(b) {
         Some(Kind::Phonetic)
-    } else if bare.contains('象') {
+    } else if is_form(lead) {
         Some(Kind::Form)
-    } else if bare.starts_with('省') || bare.ends_with('省') {
-        Some(Kind::Omission)
     } else {
         None
     }
+}
+
+fn starts_any(s: &str, pats: &[&str]) -> bool {
+    pats.iter().any(|p| s.starts_with(p))
+}
+
+fn strip_any<'a>(s: &'a str, pats: &[&str]) -> &'a str {
+    pats.iter().find_map(|p| s.strip_prefix(p)).unwrap_or(s)
+}
+
+/// 凡X之屬皆从X, or a clause that ends in 皆从X.
+fn is_series(b: &str) -> bool {
+    if b.starts_with('凡') && b.contains("之屬") {
+        return true;
+    }
+    ["皆从", "皆從"]
+        .iter()
+        .filter_map(|p| b.rfind(p).map(|i| &b[i + p.len()..]))
+        .any(|tail| tail.chars().count() <= 2)
+}
+
+/// 古文X, 籒文X, 小篆X, X或从Y, X或爲Y: the formula opens the clause, after at most one character.
+fn is_variant(lead: &str) -> bool {
+    let after_one = lead.chars().next().map_or("", |c| &lead[c.len_utf8()..]);
+    starts_any(lead, &["古文", "籒文", "籀文", "小篆", "篆文", "或作"])
+        || [lead, after_one]
+            .iter()
+            .any(|t| starts_any(t, &["或从", "或從", "或爲", "或作"]))
+}
+
+/// 象X之形 and 象形, or X象Y with a one-character subject and no closing 也.
+fn is_form(lead: &str) -> bool {
+    if lead.starts_with('象') {
+        return true;
+    }
+    let mut chars = lead.chars();
+    chars.next().is_some() && chars.next() == Some('象') && !lead.ends_with('也')
 }
 
 /// X聲, X亦聲, X省聲 or X、Y皆聲, with at most two characters named.
@@ -138,7 +178,7 @@ impl Kind {
                 let at = READING.iter().filter_map(|p| clause.find(p)).min();
                 let tail = at.map_or("", |i| &clause[i..]);
                 let tail = tail.strip_suffix('同').unwrap_or(tail);
-                let skip = ['曰', '若', '與', '如', '爲', '讀'];
+                let skip = ['曰', '若', '又', '與', '如', '爲', '讀'];
                 for ch in tail
                     .chars()
                     .filter(|&c| c.is_alphabetic() && !skip.contains(&c))
@@ -149,7 +189,6 @@ impl Kind {
             Kind::Variant => {
                 let at = VARIANT
                     .iter()
-                    .chain(&["或从", "或從", "或爲"])
                     .filter_map(|p| bare.find(p).map(|i| i + p.len()))
                     .min()
                     .unwrap_or(0);
@@ -167,8 +206,7 @@ impl Kind {
                 }
             }
             Kind::Phonetic => {
-                let (comps, phonetic) =
-                    component_segment(bare.strip_prefix("一曰").unwrap_or(&bare));
+                let (comps, phonetic) = component_segment(&bare);
                 comps.into_iter().for_each(|ch| push(ch, Role::Component));
                 phonetic.into_iter().for_each(|ch| push(ch, Role::Phonetic));
             }
@@ -179,14 +217,6 @@ impl Kind {
                     .filter(|c| c.is_alphabetic() && !skip.contains(c))
                 {
                     push(ch, Role::Form);
-                }
-            }
-            Kind::Omission => {
-                for ch in bare
-                    .chars()
-                    .filter(|&c| c.is_alphabetic() && !"省者".contains(c))
-                {
-                    push(ch, Role::Component);
                 }
             }
         }
@@ -219,16 +249,22 @@ fn component_segment(seg: &str) -> (Vec<char>, Vec<char>) {
 fn unquoted(clause: &str) -> String {
     let mut depth = 0usize;
     let mut out = String::new();
-    for ch in clause.chars() {
-        if QUOTE_OPEN.contains(&ch) {
+    for (i, ch) in clause.char_indices() {
+        if opens(clause, i, ch) {
             depth += 1;
         } else if QUOTE_CLOSE.contains(&ch) {
             depth = depth.saturating_sub(1);
-        } else if depth == 0 {
+        } else if depth == 0 && !QUOTE_OPEN.contains(&ch) {
             out.push(ch);
         }
     }
     out
+}
+
+/// Whether `ch` at byte `i` opens a quotation: it must be an opening mark with a closing one after it,
+/// so a stray open mark does not swallow the rest of the text.
+fn opens(s: &str, i: usize, ch: char) -> bool {
+    QUOTE_OPEN.contains(&ch) && s[i + ch.len_utf8()..].contains(QUOTE_CLOSE)
 }
 
 /// Cuts at separators outside quotations. With `after_quote`, a closing quote that follows a 。
@@ -240,7 +276,7 @@ fn cut(s: &str, is_sep: fn(char) -> bool, after_quote: bool) -> Vec<&str> {
     let mut prev = ' ';
     for (i, ch) in s.char_indices() {
         let end = i + ch.len_utf8();
-        if QUOTE_OPEN.contains(&ch) {
+        if opens(s, i, ch) {
             depth += 1;
         } else if QUOTE_CLOSE.contains(&ch) {
             depth = depth.saturating_sub(1);
@@ -363,5 +399,56 @@ mod tests {
     fn empty_explanation() {
         let s = split("");
         assert!(s.gloss.is_empty() && s.refs.is_empty());
+    }
+
+    #[test]
+    fn plain_glosses_that_use_a_formula_character_survive() {
+        for gloss in [
+            "凡艸曰零，木曰落",
+            "相從也",
+            "須從也",
+            "水从雲下也",
+            "巿以象之",
+            "目有察省見也",
+            "或生於山",
+            "大篆之體",
+            "春秋時有篆文之法",
+            "凡民罔不憝",
+        ] {
+            let s = split(&format!("{gloss}。"));
+            assert_eq!(s.gloss, gloss, "{gloss}");
+            assert!(s.refs.is_empty(), "{gloss}");
+        }
+    }
+
+    #[test]
+    fn formulae_are_recognised_at_the_clause_start() {
+        assert!(split("象形。").gloss.is_empty());
+        assert_eq!(roles(&split("象人立形。"), Role::Form), "人立");
+        assert_eq!(roles(&split("巛象髪。"), Role::Form), "巛髪");
+        assert_eq!(roles(&split("籒文蓐从茻。"), Role::Variant), "蓐茻");
+        assert_eq!(roles(&split("敗、賊皆从貝。"), Role::Component), "");
+        assert!(split("敗、賊皆从貝。").gloss.is_empty());
+        assert!(split("从老省，易省聲。").gloss.is_empty());
+    }
+
+    #[test]
+    fn an_alternative_gloss_is_not_a_phonetic() {
+        let s = split("鳴也。从口，X聲。一曰鳥聲。或曰牛聲。");
+        assert_eq!(s.gloss, "鳴也。一曰鳥聲。或曰牛聲");
+        assert_eq!(roles(&s, Role::Phonetic), "X");
+        let s = split("祭也。一曰从兌省。");
+        assert_eq!(s.gloss, "祭也");
+        assert_eq!(roles(&s, Role::Component), "兌");
+    }
+
+    #[test]
+    fn an_unbalanced_open_quote_does_not_swallow_the_rest() {
+        let s = split("水也。《未完。从水，巨聲。");
+        assert_eq!(s.gloss, "水也。《未完");
+        assert_eq!(roles(&s, Role::Phonetic), "巨");
+        let s = split("水也。从水\u{201C}巨聲。");
+        assert_eq!(roles(&s, Role::Component), "水");
+        assert_eq!(roles(&s, Role::Phonetic), "巨");
     }
 }
