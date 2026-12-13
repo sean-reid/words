@@ -1,0 +1,36 @@
+mod backbone;
+mod embed;
+mod graph;
+mod layout;
+mod lemma;
+mod metrics;
+mod output;
+mod render;
+mod source;
+
+use anyhow::{Context, bail};
+use std::time::Instant;
+
+fn main() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    let [_, source, input, outdir] = args.as_slice() else {
+        bail!("usage: wordgraph <webster1913> <input> <outdir>");
+    };
+    let t = Instant::now();
+    let text = std::fs::read_to_string(input).with_context(|| format!("reading {input}"))?;
+    let entries = match source.as_str() {
+        "webster1913" => source::webster::parse(&text),
+        other => bail!("unknown source {other}"),
+    };
+    eprintln!("parse: {} entries in {:.1?}", entries.len(), t.elapsed());
+    let t = Instant::now();
+    let (g, report) = graph::Graph::build(&entries);
+    eprintln!(
+        "graph: {} nodes, {} edges in {:.1?}",
+        g.n(),
+        g.m(),
+        t.elapsed()
+    );
+    std::fs::create_dir_all(outdir)?;
+    output::run(&g, &report, outdir)
+}
