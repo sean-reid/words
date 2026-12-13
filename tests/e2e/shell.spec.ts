@@ -7,6 +7,29 @@ test("health answers", async ({ request }) => {
   expect(await res.json()).toEqual({ ok: true });
 });
 
+test("the icons are served as images, not the app page", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/");
+  const hrefs = await page
+    .locator('link[rel="icon"], link[rel="apple-touch-icon"]')
+    .evaluateAll((ls) => ls.map((l) => (l as HTMLLinkElement).href));
+  expect(hrefs).toHaveLength(3);
+  for (const href of [...hrefs, "/favicon.ico"]) {
+    const res = await request.get(href);
+    expect(res.status(), href).toBe(200);
+    expect(res.headers()["content-type"], href).toMatch(/^image\//);
+    const body = await res.body();
+    const magic = href.endsWith(".ico")
+      ? "00000100"
+      : href.endsWith(".png")
+        ? "89504e47"
+        : "3c737667";
+    expect(body.subarray(0, 4).toString("hex"), href).toBe(magic);
+  }
+});
+
 test("the index lists the dictionary with its numbers and a thumbnail", async ({
   page,
 }, info) => {
