@@ -181,7 +181,13 @@ mod tests {
     fn hidden_markers_leave_no_gap_and_no_link() {
         let text = "To act: a To go swiftly.";
         let hits = [(8, 9, 9), (13, 15, 4)];
-        let got = senses(text, &[sense(0..text.len())], &[8..9], &hits);
+        let marker = 8..9;
+        let got = senses(
+            text,
+            &[sense(0..text.len())],
+            std::slice::from_ref(&marker),
+            &hits,
+        );
         assert_eq!(got[0].text, "To act: To go swiftly.");
         assert_eq!(got[0].links.len(), 1);
         let l = &got[0].links[0];
