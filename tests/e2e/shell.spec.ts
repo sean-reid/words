@@ -82,6 +82,58 @@ test("touch targets are at least 44px", async ({ page }) => {
   }
 });
 
+for (const width of [375, 920, 1024]) {
+  test(`every dictionary link fits on one line at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    let count = 0;
+    await page.route("**/data/latest.json", async (route) => {
+      const res = await route.fetch();
+      const latest = await res.json();
+      const [first] = latest.dictionaries;
+      for (const name of [
+        "Long Name One",
+        "Long Name Two",
+        "Long Name Three",
+      ]) {
+        latest.dictionaries.push({
+          ...first,
+          id: name.toLowerCase().replaceAll(" ", "-"),
+          name,
+        });
+      }
+      count = latest.dictionaries.length;
+      await route.fulfill({ response: res, json: latest });
+    });
+    await page.goto("/");
+    const links = page.locator("header nav a");
+    await expect(links.first()).toBeVisible();
+    await expect(links).toHaveCount(count);
+    const boxes = await links.evaluateAll((ls) =>
+      ls.map((l) => {
+        const text = document.createRange();
+        text.selectNodeContents(l);
+        const tops = [...text.getClientRects()].map((r) => Math.round(r.top));
+        const box = l.getBoundingClientRect();
+        return {
+          right: box.right,
+          height: box.height,
+          lines: new Set(tops).size,
+        };
+      }),
+    );
+    for (const box of boxes) {
+      if (width < 900) expect(box.right).toBeLessThanOrEqual(width);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.lines).toBe(1);
+    }
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  });
+}
+
 test("the function-word toggle changes Most used", async ({ page }) => {
   await page.goto(DICT);
   const items = page.locator("#ranks li a");
