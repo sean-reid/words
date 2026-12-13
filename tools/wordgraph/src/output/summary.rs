@@ -157,6 +157,8 @@ pub fn analyse(g: &Graph, report: &BuildReport) -> Analysis {
             "tokens": report.tokens,
             "resolved_tokens": report.resolved_tokens,
             "unresolved_top": report.unresolved_top,
+            "capitalised_nodes": report.capitalised_nodes,
+            "capitalised_used": report.capitalised_used,
         },
         "nodes": n,
         "edges": g.m(),
@@ -232,6 +234,8 @@ mod tests {
             tokens: 0,
             resolved_tokens: 0,
             unresolved_top: vec![],
+            capitalised_nodes: 0,
+            capitalised_used: 0,
         }
     }
 

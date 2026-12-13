@@ -1,4 +1,4 @@
-use super::Entry;
+use super::{Entry, Forms};
 use anyhow::Context;
 use serde::Deserialize;
 use std::io::{BufRead, BufReader};
@@ -53,35 +53,27 @@ struct Target {
 struct Scan {
     entries: Vec<Entry>,
     /// (inflected or alternative form, base word), sorted and deduplicated.
-    forms: Vec<(String, String)>,
+    forms: Forms,
     malformed: usize,
 }
 
-/// Parses the kaikki.org JSONL extraction of English Wiktionary, streaming it line by line.
+/// Parses the kaikki.org JSONL extraction of English Wiktionary in one streaming pass.
+/// Returns the entries and the (form, base) pairs from form-of and alt-of senses, sorted and unique.
 /// Unparseable lines are skipped and counted on stderr.
-pub fn parse(input: &Path) -> anyhow::Result<Vec<Entry>> {
-    let scan = scan(input, false)?;
-    eprintln!(
-        "wiktionary: {} entries, {} malformed lines skipped",
-        scan.entries.len(),
-        scan.malformed
-    );
-    Ok(scan.entries)
-}
-
-/// The (form, base) pairs from form-of and alt-of senses, for resolving inflections and variants.
-#[allow(dead_code)]
-pub fn form_targets(input: &Path) -> anyhow::Result<Vec<(String, String)>> {
-    Ok(scan(input, true)?.forms)
-}
-
-fn scan(input: &Path, collect_forms: bool) -> anyhow::Result<Scan> {
+pub fn parse(input: &Path) -> anyhow::Result<(Vec<Entry>, Forms)> {
     let file =
         std::fs::File::open(input).with_context(|| format!("reading {}", input.display()))?;
-    scan_lines(BufReader::with_capacity(1 << 20, file), collect_forms)
+    let scan = scan_lines(BufReader::with_capacity(1 << 20, file))?;
+    eprintln!(
+        "wiktionary: {} entries, {} form pairs, {} malformed lines skipped",
+        scan.entries.len(),
+        scan.forms.len(),
+        scan.malformed
+    );
+    Ok((scan.entries, scan.forms))
 }
 
-fn scan_lines(mut reader: impl BufRead, collect_forms: bool) -> anyhow::Result<Scan> {
+fn scan_lines(mut reader: impl BufRead) -> anyhow::Result<Scan> {
     let mut scan = Scan {
         entries: Vec::new(),
         forms: Vec::new(),
@@ -97,7 +89,7 @@ fn scan_lines(mut reader: impl BufRead, collect_forms: bool) -> anyhow::Result<S
             continue;
         }
         match serde_json::from_slice::<Line>(&buf) {
-            Ok(line) => absorb(&mut scan, line, collect_forms),
+            Ok(line) => absorb(&mut scan, line),
             Err(_) => scan.malformed += 1,
         }
     }
@@ -107,10 +99,10 @@ fn scan_lines(mut reader: impl BufRead, collect_forms: bool) -> anyhow::Result<S
 }
 
 fn is_plain_word(w: &str) -> bool {
-    !w.is_empty() && w.chars().all(|c| c.is_alphabetic() && !c.is_uppercase())
+    !w.is_empty() && w.chars().all(char::is_alphabetic)
 }
 
-fn absorb(scan: &mut Scan, line: Line, collect_forms: bool) {
+fn absorb(scan: &mut Scan, line: Line) {
     if SKIPPED_POS.contains(&line.pos.as_str()) || !is_plain_word(&line.word) {
         return;
     }
@@ -128,7 +120,7 @@ fn absorb(scan: &mut Scan, line: Line, collect_forms: bool) {
                 .iter()
                 .any(|t| SKIPPED_TAGS.contains(&t.as_str()));
         let misspelled = sense.tags.iter().any(|t| t == "misspelling");
-        if let (Some(t), true, false) = (target, collect_forms, misspelled) {
+        if let (Some(t), false) = (target, misspelled) {
             let base = t.word.trim().to_string();
             if is_plain_word(&base) && base != line.word {
                 scan.forms.push((line.word.clone(), base));
@@ -139,7 +131,7 @@ fn absorb(scan: &mut Scan, line: Line, collect_forms: bool) {
         }
         for g in &sense.glosses {
             text.push_str(g);
-            text.push(' ');
+            text.push('\n');
         }
     }
     if text.trim().is_empty() {
@@ -158,7 +150,7 @@ mod tests {
     const FIXTURE: &str = include_str!("../../tests/fixtures/wiktionary.jsonl");
 
     fn fixture() -> Scan {
-        scan_lines(FIXTURE.as_bytes(), true).unwrap()
+        scan_lines(FIXTURE.as_bytes()).unwrap()
     }
 
     fn text_of<'a>(s: &'a Scan, w: &str) -> Vec<&'a str> {
@@ -199,17 +191,15 @@ mod tests {
     #[test]
     fn skips_misspellings_and_unwanted_pos_and_headwords() {
         let s = fixture();
-        for w in [
-            "recieve",
-            "teh",
-            "paris",
-            "un",
-            "kick the bucket",
-            "ing",
-            "Paris",
-        ] {
+        for w in ["recieve", "teh", "paris", "un", "kick the bucket", "ing"] {
             assert!(text_of(&s, w).is_empty(), "{w}");
         }
+    }
+
+    #[test]
+    fn keeps_capitalised_single_word_headwords() {
+        let s = fixture();
+        assert_eq!(text_of(&s, "Paris"), ["A genus of plants.\n"]);
     }
 
     #[test]
@@ -234,8 +224,9 @@ mod tests {
     fn parse_reads_a_file_from_disk() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/wiktionary.jsonl");
-        let entries = parse(&path).unwrap();
+        let (entries, forms) = parse(&path).unwrap();
         assert_eq!(entries.len(), fixture().entries.len());
+        assert_eq!(forms, fixture().forms);
         assert!(parse(&path.with_extension("missing")).is_err());
     }
 
@@ -272,9 +263,8 @@ mod tests {
     #[test]
     fn invalid_utf8_counts_as_malformed() {
         let data = b"{\"word\": \"a\", \"pos\": \"noun\", \"senses\": [{\"glosses\": [\"x\"]}]}\n\xff\xfe\n{\"word\": \"b\", \"pos\": \"noun\", \"senses\": [{\"glosses\": [\"y\"]}]}\n";
-        let s = scan_lines(&data[..], false).unwrap();
+        let s = scan_lines(&data[..]).unwrap();
         assert_eq!(s.malformed, 1);
         assert_eq!(s.entries.len(), 2);
-        assert!(s.forms.is_empty());
     }
 }

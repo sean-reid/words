@@ -7,5 +7,8 @@ export default defineConfig({
     devData(process.env.WORDS_DATA ?? "node_modules/.cache/words-data"),
   ],
   build: { target: "es2023", assetsInlineLimit: 0 },
-  test: { include: ["tests/unit/**/*.test.ts"] },
+  test: {
+    include: ["tests/unit/**/*.test.ts"],
+    globalSetup: ["tests/unit/global-setup.ts"],
+  },
 });

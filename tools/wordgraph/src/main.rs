@@ -23,9 +23,9 @@ fn main() -> anyhow::Result<()> {
     };
     let t = Instant::now();
     let input = Path::new(input);
-    let entries = match info.id {
-        "webster-1913" => source::webster::parse(input)?,
-        "wordnet" => source::wordnet::parse(input)?,
+    let (entries, forms) = match info.id {
+        "webster-1913" => (source::webster::parse(input)?, Vec::new()),
+        "wordnet" => (source::wordnet::parse(input)?, Vec::new()),
         "wiktionary-en" => source::wiktionary::parse(input)?,
         other => bail!("no parser for {other}"),
     };
@@ -38,7 +38,7 @@ fn main() -> anyhow::Result<()> {
         bail!("no entries found in {}{hint}", input.display());
     }
     let t = Instant::now();
-    let (g, report) = graph::Graph::build(&entries);
+    let (g, report) = graph::Graph::build(&entries, &forms);
     let g = g.sorted();
     eprintln!(
         "graph: {} nodes, {} edges in {:.1?}",

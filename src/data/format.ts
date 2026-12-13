@@ -20,6 +20,7 @@ export interface Words {
   n: number;
   word(id: number): string;
   find(word: string): number;
+  prefix(p: string, limit: number): number[];
 }
 
 function compare(a: Uint8Array, b: Uint8Array): number {
@@ -92,6 +93,25 @@ export function decodeWords(buf: ArrayBuffer): Words {
     }
   };
 
+  // Last block whose first word is <= key, or -1.
+  const lastBlockAtOrBefore = (key: Uint8Array): number => {
+    let lo = 0;
+    let hi = blocks - 1;
+    let block = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      let first: Uint8Array = new Uint8Array(0);
+      walk(mid, (_, w) => ((first = w), true));
+      if (compare(first, key) <= 0) {
+        block = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return block;
+  };
+
   return {
     n,
     word(id) {
@@ -108,20 +128,7 @@ export function decodeWords(buf: ArrayBuffer): Words {
     },
     find(word) {
       const key = new TextEncoder().encode(word);
-      let lo = 0;
-      let hi = blocks - 1;
-      let block = -1;
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1;
-        let first: Uint8Array = new Uint8Array(0);
-        walk(mid, (_, w) => ((first = w), true));
-        if (compare(first, key) <= 0) {
-          block = mid;
-          lo = mid + 1;
-        } else {
-          hi = mid - 1;
-        }
-      }
+      const block = lastBlockAtOrBefore(key);
       if (block < 0) return -1;
       let found = -1;
       walk(block, (i, w) => {
@@ -130,6 +137,28 @@ export function decodeWords(buf: ArrayBuffer): Words {
         return c >= 0;
       });
       return found;
+    },
+    prefix(p, limit) {
+      const key = new TextEncoder().encode(p);
+      const out: number[] = [];
+      if (limit <= 0) return out;
+      let done = false;
+      for (
+        let k = Math.max(0, lastBlockAtOrBefore(key));
+        k < blocks && !done;
+        k++
+      ) {
+        walk(k, (i, w) => {
+          const c = compare(w.subarray(0, key.length), key);
+          if (c > 0) return (done = true);
+          if (c === 0) {
+            out.push(i);
+            if (out.length >= limit) return (done = true);
+          }
+          return false;
+        });
+      }
+      return out;
     },
   };
 }

@@ -59,7 +59,7 @@ jobs:
       - run: npm ci
       - run: cargo build --release --locked --manifest-path tools/wordgraph/Cargo.toml
       - run: tools/wordgraph/target/release/wordgraph webster-1913 tools/wordgraph/tests/fixtures/webster-mini.txt "$RUNNER_TEMP/format"
-      - run: npx vitest run tests/unit/format.test.ts tests/unit/data.test.ts tests/unit/summary.test.ts
+      - run: npx vitest run tests/unit/format.test.ts tests/unit/graph.test.ts tests/unit/data.test.ts tests/unit/summary.test.ts
         env:
           WORDGRAPH_OUT: ${{ runner.temp }}/format
 
@@ -87,6 +87,32 @@ jobs:
         if: always()
         with:
           name: playwright
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7
+
+  components:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/wordgraph
+      - run: npm ci
+      - run: cargo build --release --locked --manifest-path tools/wordgraph/Cargo.toml
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test -c playwright.demo.config.ts
+        env:
+          CI: 1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: playwright-components
           path: |
             playwright-report
             test-results
