@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,6 +8,8 @@ import { gzipSync } from "node:zlib";
 
 const BUCKET = "words";
 const ATTEMPTS = 3;
+// Local puts share one sqlite store, so only remote puts overlap.
+const PARALLEL = 8;
 const MAX_BYTES = 300 * 1024 * 1024;
 const VERSION = /^\d{4}-\d{2}-\d{2}\.\d+$/;
 const TYPES = {
@@ -34,6 +36,13 @@ function checkVersion(version) {
 
 const gzipped = (name) => name.endsWith(".bin");
 
+const run = (cmd, args) =>
+  new Promise((resolve) => {
+    const child = spawn(cmd, args, { stdio: "inherit" });
+    child.on("error", () => resolve(1));
+    child.on("close", (code) => resolve(code ?? 1));
+  });
+
 export async function wranglerPut(key, file, type, opts, encoding) {
   const args = ["wrangler", "r2", "object", "put", `${BUCKET}/${key}`];
   args.push("--file", file, "--content-type", type, "--force");
@@ -41,7 +50,7 @@ export async function wranglerPut(key, file, type, opts, encoding) {
   args.push(opts.local ? "--local" : "--remote");
   if (opts.persist) args.push("--persist-to", opts.persist);
   for (let attempt = 1; ; attempt++) {
-    if (spawnSync("npx", args, { stdio: "inherit" }).status === 0) return;
+    if ((await run("npx", args)) === 0) return;
     if (attempt === ATTEMPTS)
       throw new Error(`upload of ${key} failed after ${ATTEMPTS} attempts`);
     console.error(`upload of ${key} failed, retrying`);
@@ -83,31 +92,44 @@ export async function publishDict(
     return { name: f.file, path, size: bytes.length, bytes };
   });
   const metaPath = join(dir, "meta.json");
-  uploads.push({
+  const metaUpload = {
     name: "meta.json",
     path: metaPath,
     size: readFileSync(metaPath).length,
-  });
+  };
   const scratch = mkdtempSync(join(tmpdir(), "publish-"));
-  try {
-    for (const u of uploads) {
-      const key = `${version}/${id}/${u.name}`;
-      let { path, size } = u;
-      let encoding;
-      if (gzipped(u.name)) {
-        const packed = gzipSync(u.bytes, { level: 9 });
-        if (packed.length < size) {
-          path = join(scratch, u.name);
-          writeFileSync(path, packed);
-          size = packed.length;
-          encoding = "gzip";
-        }
+  const upload = async (u) => {
+    const key = `${version}/${id}/${u.name}`;
+    let { path, size } = u;
+    let encoding;
+    if (gzipped(u.name)) {
+      const packed = gzipSync(u.bytes, { level: 9 });
+      if (packed.length < size) {
+        path = join(scratch, u.name.replaceAll("/", "-"));
+        writeFileSync(path, packed);
+        size = packed.length;
+        encoding = "gzip";
       }
-      console.log(
-        `uploading ${key} (${size} bytes${encoding ? `, ${encoding}` : ""})`,
-      );
-      await put(key, path, typeOf(u.name), opts, encoding);
     }
+    console.log(
+      `uploading ${key} (${size} bytes${encoding ? `, ${encoding}` : ""})`,
+    );
+    await put(key, path, typeOf(u.name), opts, encoding);
+  };
+  try {
+    const queue = [...uploads];
+    let failed = false;
+    const worker = async () => {
+      for (let u = queue.shift(); u && !failed; u = queue.shift()) {
+        await upload(u).catch((e) => {
+          failed = true;
+          throw e;
+        });
+      }
+    };
+    const width = opts.local ? 1 : PARALLEL;
+    await Promise.all(Array.from({ length: width }, worker));
+    await upload(metaUpload);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

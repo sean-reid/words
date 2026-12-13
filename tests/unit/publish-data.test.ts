@@ -115,6 +115,58 @@ describe("publishDict", () => {
     expect(call?.[2]).toBe("image/svg+xml");
   });
 
+  it("uploads sharded files from a subdirectory, gzipped, overlapping remotely and with meta.json last", async () => {
+    const dir = fixture();
+    mkdirSync(join(dir, "defs"));
+    const listing = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"));
+    for (let i = 0; i < 30; i++) {
+      const name = `defs/${String(i).padStart(3, "0")}.bin`;
+      const body = Buffer.from(`shard ${i} `.repeat(200));
+      writeFileSync(join(dir, name), body);
+      listing.files.push({
+        file: name,
+        bytes: body.length,
+        sha256: sha(body),
+      });
+    }
+    writeFileSync(join(dir, "meta.json"), JSON.stringify(listing));
+    let active = 0;
+    let peak = 0;
+    const keys: string[] = [];
+    const encodings: (string | undefined)[] = [];
+    const put = vi.fn(async (key, file, _type, _opts, encoding) => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, 2));
+      keys.push(key);
+      encodings.push(encoding);
+      if (key.includes("/defs/")) {
+        expect(gunzipSync(readFileSync(file)).toString()).toMatch(/^shard /);
+      }
+      active--;
+    });
+    await publishDict(dir, "demo", VERSION, {}, put);
+    expect(keys).toHaveLength(32);
+    expect(keys.at(-1)).toBe(`${VERSION}/demo/meta.json`);
+    expect(keys).toContain(`${VERSION}/demo/defs/029.bin`);
+    expect(encodings.filter((e) => e === "gzip")).toHaveLength(30);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(8);
+
+    peak = 0;
+    await publishDict(dir, "demo", VERSION, { local: true }, put);
+    expect(peak).toBe(1);
+  });
+
+  it("stops queueing uploads after one fails", async () => {
+    const dir = fixture();
+    const put = vi.fn().mockRejectedValue(new Error("boom"));
+    await expect(publishDict(dir, "demo", VERSION, {}, put)).rejects.toThrow(
+      "boom",
+    );
+    expect(put).toHaveBeenCalledTimes(1);
+  });
+
   const bad: [string, () => string, string, string][] = [
     [
       "a wrong sha256",
