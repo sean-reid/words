@@ -1,5 +1,6 @@
 import { neighbours } from "../graph/neighbours";
 import { describe } from "../graph/describe";
+import { capNote } from "../map/neighbourhood";
 import { type Dataset, dictHref, link, plainClick } from "./context";
 
 export interface WordContext {
@@ -81,6 +82,7 @@ export function renderWord(el: HTMLElement, ctx: WordContext): void {
   });
 
   const h1 = document.createElement("h1");
+  h1.tabIndex = -1;
   h1.textContent = words.word(id);
   const lede = document.createElement("p");
   lede.className = "ws-lede";
@@ -93,6 +95,10 @@ export function renderWord(el: HTMLElement, ctx: WordContext): void {
       }),
     ),
   );
+  const note = capNote(nb.defined.length + nb.helps.length - nb.mutual.length);
+  const cap = document.createElement("p");
+  cap.className = "ws-cap";
+  if (note) cap.append(numbered(note));
   const cols = document.createElement("div");
   cols.className = "ws-cols";
   cols.append(
@@ -101,5 +107,30 @@ export function renderWord(el: HTMLElement, ctx: WordContext): void {
   );
 
   el.classList.add("ws-word");
-  el.replaceChildren(close, h1, lede, cols);
+  el.replaceChildren(close, h1, lede, ...(note ? [cap] : []), cols);
+}
+
+export function renderMissing(
+  el: HTMLElement,
+  dict: string,
+  word: string,
+  onClose?: () => void,
+): void {
+  const close = document.createElement("a");
+  close.className = "ws-close";
+  close.href = dictHref(dict);
+  close.textContent = "Close";
+  close.addEventListener("click", (e) => {
+    if (!onClose || !plainClick(e)) return;
+    e.preventDefault();
+    onClose();
+  });
+  const h1 = document.createElement("h1");
+  h1.tabIndex = -1;
+  h1.textContent = word;
+  const line = document.createElement("p");
+  line.className = "ws-lede";
+  line.textContent = "That word is not in this dictionary.";
+  el.classList.add("ws-word");
+  el.replaceChildren(close, h1, line);
 }
