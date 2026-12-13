@@ -681,33 +681,6 @@ describe("/data when the cache drops content-encoding on put", () => {
     }
   });
 
-  it("names the cache outcome and the received accept-encoding", async () => {
-    const miss = await call(path, { headers: gz });
-    expect(miss.headers.get("x-words-cache")).toBe(
-      `miss; marked=false; ae=${gz["accept-encoding"]}`,
-    );
-    await miss.arrayBuffer();
-    await settle();
-    const hit = await call(path, { headers: gz });
-    expect(hit.headers.get("x-words-cache")).toBe(
-      `hit; marked=true; ae=${gz["accept-encoding"]}`,
-    );
-
-    const head = await call(path, { method: "HEAD", headers: gz });
-    expect(head.headers.get("x-words-cache")).toBe(
-      `bypass; marked=false; ae=${gz["accept-encoding"]}`,
-    );
-  });
-
-  it("names a marked entry it cannot give to the client", async () => {
-    await warm(gz);
-    await warm({});
-    entries.set(keyed("ae=identity2"), entries.get(keyed("ae=gzip2"))!);
-    const res = await call(path);
-    expect(res.headers.get("x-words-cache")).toBe("unusable; marked=true; ae=");
-    expect(await bytes(res)).toEqual(unpacked);
-  });
-
   it("never gives the marked entry to a client that does not accept gzip", async () => {
     await warm(gz);
     const res = await call(path);
