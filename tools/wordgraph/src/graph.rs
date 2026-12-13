@@ -82,7 +82,8 @@ impl Graph {
         Graph::from_edges(words, edges, self_loop)
     }
 
-    pub fn build(entries: &[Entry]) -> (Graph, BuildReport) {
+    /// `forms` are (form, base) pairs the source lists for its own inflections and variants.
+    pub fn build(entries: &[Entry], forms: &[(String, String)]) -> (Graph, BuildReport) {
         let lowercase: HashSet<&str> = entries
             .iter()
             .flat_map(|e| &e.headwords)
@@ -116,7 +117,9 @@ impl Graph {
             t.push_str(&e.text);
             t.push('\n');
         }
-        let lem = Lemmatizer::new(&index).with_usage(texts.iter().map(String::as_str));
+        let lem = Lemmatizer::new(&index)
+            .with_forms(forms)
+            .with_usage(texts.iter().map(String::as_str));
         let mut edges = Vec::new();
         let mut self_loop = vec![false; words.len()];
         let mut unresolved: HashMap<String, usize> = HashMap::new();
@@ -263,7 +266,7 @@ mod tests {
                 text: "Nonesuch.".into(),
             },
         ];
-        let (g, r) = Graph::build(&entries);
+        let (g, r) = Graph::build(&entries, &[]);
         assert_eq!(g.n(), 5);
         assert_eq!(r.skipped_headwords, 1);
         let id = |w: &str| g.words.iter().position(|x| x == w).unwrap() as u32;
@@ -283,7 +286,10 @@ mod tests {
 
     #[test]
     fn lowercases_a_capitalised_headword_without_a_lowercase_entry() {
-        let (g, _) = Graph::build(&[entry(&["American"], "Of America."), entry(&["Bob"], "x")]);
+        let (g, _) = Graph::build(
+            &[entry(&["American"], "Of America."), entry(&["Bob"], "x")],
+            &[],
+        );
         assert_eq!(g.words, ["american", "bob"]);
     }
 
@@ -295,7 +301,7 @@ mod tests {
             entry(&["Poland"], "A country."),
             entry(&["country"], "A land."),
         ];
-        let (g, _) = Graph::build(&entries);
+        let (g, _) = Graph::build(&entries, &[]);
         assert_eq!(g.words, ["polish", "Polish", "poland", "country"]);
     }
 
@@ -307,12 +313,26 @@ mod tests {
             entry(&["poet"], "A writer, Polish by birth."),
             entry(&["verse"], "Polish it. The polish of a poet."),
         ];
-        let (g, r) = Graph::build(&entries);
+        let (g, r) = Graph::build(&entries, &[]);
         let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
         assert_eq!(g.out(id("Polish")), [id("poet") as u32]);
         assert_eq!(g.out(id("polish")), [id("verse") as u32]);
         assert_eq!(r.capitalised_nodes, 1);
         assert_eq!(r.capitalised_used, 1);
+    }
+
+    #[test]
+    fn form_pairs_link_a_variant_to_its_headword() {
+        let entries = [
+            entry(&["color"], "A hue."),
+            entry(&["paint"], "Apply colour to a wall."),
+        ];
+        let forms = [("colour".to_string(), "color".to_string())];
+        let (g, _) = Graph::build(&entries, &[]);
+        assert_eq!(g.m(), 0);
+        let (g, r) = Graph::build(&entries, &forms);
+        assert_eq!(g.m(), 1);
+        assert_eq!(r.resolved_tokens, 1);
     }
 
     #[test]

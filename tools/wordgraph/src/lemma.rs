@@ -58,6 +58,14 @@ impl<'a> Lemmatizer<'a> {
         lem
     }
 
+    /// Adds (form, base) pairs, such as the form-of links a dictionary lists for its own inflections.
+    pub fn with_forms(mut self, pairs: &[(String, String)]) -> Self {
+        for (form, base) in pairs {
+            self.add_form(form, base);
+        }
+        self
+    }
+
     fn add_form(&mut self, form: &str, base: &str) {
         let bases = self.forms.entry(form.to_lowercase()).or_default();
         if !bases.iter().any(|b| b == base) {
@@ -108,7 +116,12 @@ impl<'a> Lemmatizer<'a> {
         let token = token.word.to_lowercase();
         let token = token.as_str();
         if let Some(bases) = self.forms.get(token) {
-            let headwords = bases.iter().filter_map(|b| self.index.get(b).copied());
+            let headwords = bases.iter().filter_map(|b| {
+                self.index
+                    .get(b)
+                    .or_else(|| self.index.get(&b.to_lowercase()))
+                    .copied()
+            });
             if let Some(id) = self.most_used(headwords) {
                 return Some(id);
             }
@@ -255,6 +268,24 @@ mod tests {
         let index = idx(&words);
         let l = Lemmatizer::new(&index);
         assert_eq!(word(&l, "mice"), Some(0));
+    }
+
+    #[test]
+    fn form_pairs_resolve_forms_that_are_not_headwords() {
+        let words = ["dog", "color", "american"];
+        let index = idx(&words);
+        let pairs = [
+            ("dogs", "dog"),
+            ("colour", "color"),
+            ("Americans", "American"),
+        ]
+        .map(|(f, b)| (f.to_string(), b.to_string()));
+        let plain = Lemmatizer::new(&index);
+        assert_eq!(word(&plain, "colour"), None);
+        let l = Lemmatizer::new(&index).with_forms(&pairs);
+        assert_eq!(word(&l, "colour"), Some(1));
+        assert_eq!(word(&l, "dogs"), Some(0));
+        assert_eq!(word(&l, "Americans"), Some(2));
     }
 
     #[test]
