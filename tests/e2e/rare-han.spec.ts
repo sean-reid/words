@@ -48,6 +48,30 @@ test("a Webster page never asks for a rare face", async ({ page }) => {
   expect(got).toEqual([]);
 });
 
+test("rare text on another dictionary fetches neither face, even after Shuowen", async ({
+  page,
+}) => {
+  const got = watchFaces(page);
+  await noMap(page);
+  await page.goto("/shuowen");
+  await expect(page.locator("html")).toHaveAttribute("data-dict", "shuowen");
+  await page.getByRole("link", { name: "Webster's 1913" }).click();
+  await expect(page).toHaveURL("/webster-1913");
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-dict",
+    "webster-1913",
+  );
+  got.length = 0;
+  await page.evaluate(() => {
+    const p = document.createElement("p");
+    p.textContent = "\u{20000}\u{3474}";
+    document.body.append(p);
+  });
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForLoadState("networkidle");
+  expect(got).toEqual([]);
+});
+
 test("a Shuowen page fetches only the faces its text needs", async ({
   page,
 }) => {

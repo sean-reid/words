@@ -40,6 +40,8 @@ export interface MapOptions {
   hideFunctionWords?: boolean;
   /** Words shorter than this many letters get no label. Default 3. */
   minLabel?: number;
+  /** Asks for the Words Han face when a label needs it. */
+  rareHan?: boolean;
 }
 export interface MapView {
   select(id: number | null): void;
@@ -64,8 +66,8 @@ const FALLBACK = {
   soft: "#625c51",
   rule: "#c9c1b1",
   accent: "#b3301b",
-  serif: '"Words Serif", "Words Han", Georgia, serif',
-  mono: '"JetBrains Mono", "Words Han", ui-monospace, monospace',
+  serif: '"Words Serif", Georgia, serif',
+  mono: '"JetBrains Mono", ui-monospace, monospace',
 };
 
 interface Theme {
@@ -233,7 +235,7 @@ export function createMap(
     const budget = labelBudget(width, height, view.z, n);
     const label = (id: number, font: string, fill: string, lift: number) => {
       const text = wordOf(id);
-      requestRareHan(text);
+      if (options.rareHan) requestRareHan(text);
       ctx.font = HAN.test(text) ? font.replace("italic ", "") : font;
       const w = ctx.measureText(text).width;
       const x0 = sx(id, k);

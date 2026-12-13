@@ -76,6 +76,7 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
     map = createMap(host.map, mapData(data), {
       hideFunctionWords: !host.settings.get().functionWords,
       minLabel: MIN_LABEL[dict],
+      rareHan: dict === "shuowen",
     });
     onExit(() => map?.destroy());
   } catch {
