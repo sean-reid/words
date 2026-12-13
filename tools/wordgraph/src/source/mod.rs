@@ -1,4 +1,4 @@
-use crate::language::{ENGLISH, Language, SHUOWEN, TOKI_PONA};
+use crate::language::{ENGLISH, FRENCH, GERMAN, Language, RUSSIAN, SHUOWEN, TOKI_PONA};
 
 pub mod shuowen;
 pub mod toki_pona;
@@ -43,6 +43,27 @@ pub const SOURCES: &[Info] = &[
         id: "wiktionary-en",
         name: "English Wiktionary",
         url: "https://en.wiktionary.org/",
+        licence: "CC BY-SA 4.0",
+    },
+    Info {
+        lang: &FRENCH,
+        id: "wiktionary-fr",
+        name: "French Wiktionary",
+        url: "https://fr.wiktionary.org/",
+        licence: "CC BY-SA 4.0",
+    },
+    Info {
+        lang: &GERMAN,
+        id: "wiktionary-de",
+        name: "German Wiktionary",
+        url: "https://de.wiktionary.org/",
+        licence: "CC BY-SA 4.0",
+    },
+    Info {
+        lang: &RUSSIAN,
+        id: "wiktionary-ru",
+        name: "Russian Wiktionary",
+        url: "https://ru.wiktionary.org/",
         licence: "CC BY-SA 4.0",
     },
     Info {

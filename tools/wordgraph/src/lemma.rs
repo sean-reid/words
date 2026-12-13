@@ -109,7 +109,7 @@ impl<'a> Lemmatizer<'a> {
     pub fn tokens<'t>(&self, text: &'t str) -> Vec<Token<'t>> {
         match self.lang.tokenizer {
             Tokenizer::English => tokens(text, |w| self.index.contains_key(w)),
-            Tokenizer::Words => crate::tokenize::words(text),
+            Tokenizer::Words => crate::tokenize::words(text, self.lang.elisions),
             Tokenizer::Chars => crate::tokenize::chars(text),
         }
     }

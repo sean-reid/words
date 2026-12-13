@@ -104,7 +104,7 @@ impl Graph {
                 .headwords
                 .iter()
                 .filter(|h| is_headword(h))
-                .map(|h| fold_case(h, &lowercase, lang.cased))
+                .map(|h| fold_case(h, &lowercase, lang.cased && !lang.keep_case))
                 .collect();
             skipped += e.headwords.len() - usable.len();
             let Some(primary) = usable.first() else {
@@ -121,6 +121,12 @@ impl Graph {
             let t = &mut texts[id as usize];
             t.push_str(&e.text);
             t.push('\n');
+        }
+        if lang.keep_case {
+            for (id, w) in words.iter().enumerate() {
+                let lower = w.to_lowercase();
+                index.entry(lower).or_insert(id as u32);
+            }
         }
         let lem = Lemmatizer::new(&index, lang)
             .with_forms(forms)
@@ -173,10 +179,10 @@ fn is_headword(h: &str) -> bool {
     h.chars().all(char::is_alphabetic)
 }
 
-/// A capitalised headword is lowercased unless a lowercase entry for the same word exists.
-fn fold_case(h: &str, lowercase: &HashSet<&str>, cased: bool) -> String {
+/// A capitalised headword is lowercased (when `fold` is set) unless a lowercase entry for the same word exists.
+fn fold_case(h: &str, lowercase: &HashSet<&str>, fold: bool) -> String {
     let lower = h.to_lowercase();
-    if !cased || lower == h || lowercase.contains(lower.as_str()) {
+    if !fold || lower == h || lowercase.contains(lower.as_str()) {
         h.to_string()
     } else {
         lower
@@ -242,7 +248,7 @@ pub fn tiny(n: usize, edges: &[(u32, u32)]) -> Graph {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::language::ENGLISH;
+    use crate::language::{ENGLISH, GERMAN};
 
     #[test]
     fn builds_edges_from_definitions() {
@@ -298,6 +304,59 @@ mod tests {
             &ENGLISH,
         );
         assert_eq!(g.words, ["american", "bob"]);
+    }
+
+    #[test]
+    fn keep_case_stores_the_headword_as_written_and_matches_lowercase_tokens() {
+        let entries = [
+            entry(&["Haus"], "Ein Gebäude."),
+            entry(&["Gebäude"], "Ein haus."),
+            entry(&["Sein"], "Das Wesen."),
+            entry(&["sein"], "Existieren."),
+        ];
+        let lang = Language {
+            keep_case: true,
+            ..GERMAN
+        };
+        let (g, _) = Graph::build(&entries, &[], &lang);
+        assert_eq!(g.words, ["Haus", "Gebäude", "Sein", "sein"]);
+        let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+        assert!(g.out(id("Haus")).contains(&(id("Gebäude") as u32)));
+        assert!(g.out(id("Gebäude")).contains(&(id("Haus") as u32)));
+    }
+
+    #[test]
+    fn two_capitalised_headwords_share_an_alias_that_resolves_to_the_lowest_id() {
+        let entries = [
+            entry(&["Haus"], "Ein Bau."),
+            entry(&["HAUS"], "Ein Bau."),
+            entry(&["Bau"], "Ein haus."),
+        ];
+        let lang = Language {
+            keep_case: true,
+            ..GERMAN
+        };
+        let (g, _) = Graph::build(&entries, &[], &lang);
+        let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+        assert!(g.out(id("Haus")).contains(&(id("Bau") as u32)));
+        assert!(!g.out(id("HAUS")).contains(&(id("Bau") as u32)));
+    }
+
+    #[test]
+    fn an_alias_never_displaces_a_real_lowercase_headword() {
+        let entries = [
+            entry(&["Sein"], "Ein Wesen."),
+            entry(&["sein"], "Ein Verb."),
+            entry(&["Wesen"], "Ein sein."),
+        ];
+        let lang = Language {
+            keep_case: true,
+            ..GERMAN
+        };
+        let (g, _) = Graph::build(&entries, &[], &lang);
+        let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+        assert!(g.out(id("sein")).contains(&(id("Wesen") as u32)));
+        assert!(!g.out(id("Sein")).contains(&(id("Wesen") as u32)));
     }
 
     #[test]

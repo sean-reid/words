@@ -1,4 +1,5 @@
 use super::{Entry, Forms};
+use crate::language::Language;
 use anyhow::Context;
 use serde::Deserialize;
 use std::io::{BufRead, BufReader};
@@ -24,11 +25,22 @@ const SKIPPED_TAGS: &[&str] = &["misspelling", "form-of", "alt-of"];
 
 #[derive(Deserialize)]
 struct Line {
+    #[serde(default)]
     word: String,
+    #[serde(default)]
+    lang_code: String,
     #[serde(default)]
     pos: String,
     #[serde(default)]
     senses: Vec<Sense>,
+    #[serde(default)]
+    forms: Vec<FormEntry>,
+}
+
+#[derive(Deserialize)]
+struct FormEntry {
+    #[serde(default)]
+    form: String,
 }
 
 #[derive(Deserialize)]
@@ -57,13 +69,25 @@ struct Scan {
     malformed: usize,
 }
 
-/// Parses the kaikki.org JSONL extraction of English Wiktionary in one streaming pass.
-/// Returns the entries and the (form, base) pairs from form-of and alt-of senses, sorted and unique.
+/// Parses the kaikki.org JSONL extraction of a Wiktionary edition in one streaming pass, keeping the
+/// entries of `lang` (the edition's own language, matched on `lang_code`; a line without one is kept).
+/// Returns the entries and the (form, base) pairs from form-of and alt-of senses, sorted and unique;
+/// with `entry_forms`, also the single-word entries of each lemma's `forms` list.
+/// With `lang.capital_names`, entries whose headword is capitalised are dropped as proper names.
 /// Unparseable lines are skipped and counted on stderr.
-pub fn parse(input: &Path) -> anyhow::Result<(Vec<Entry>, Forms)> {
+pub fn parse(
+    input: &Path,
+    lang: &Language,
+    entry_forms: bool,
+) -> anyhow::Result<(Vec<Entry>, Forms)> {
     let file =
         std::fs::File::open(input).with_context(|| format!("reading {}", input.display()))?;
-    let scan = scan_lines(BufReader::with_capacity(1 << 20, file))?;
+    let scan = scan_lines(
+        BufReader::with_capacity(1 << 20, file),
+        lang.code,
+        entry_forms,
+        lang.capital_names,
+    )?;
     eprintln!(
         "wiktionary: {} entries, {} form pairs, {} malformed lines skipped",
         scan.entries.len(),
@@ -73,7 +97,12 @@ pub fn parse(input: &Path) -> anyhow::Result<(Vec<Entry>, Forms)> {
     Ok((scan.entries, scan.forms))
 }
 
-fn scan_lines(mut reader: impl BufRead) -> anyhow::Result<Scan> {
+fn scan_lines(
+    mut reader: impl BufRead,
+    code: &str,
+    entry_forms: bool,
+    capital_names: bool,
+) -> anyhow::Result<Scan> {
     let mut scan = Scan {
         entries: Vec::new(),
         forms: Vec::new(),
@@ -89,7 +118,7 @@ fn scan_lines(mut reader: impl BufRead) -> anyhow::Result<Scan> {
             continue;
         }
         match serde_json::from_slice::<Line>(&buf) {
-            Ok(line) => absorb(&mut scan, line),
+            Ok(line) => absorb(&mut scan, line, code, entry_forms, capital_names),
             Err(_) => scan.malformed += 1,
         }
     }
@@ -102,8 +131,14 @@ fn is_plain_word(w: &str) -> bool {
     !w.is_empty() && w.chars().all(char::is_alphabetic)
 }
 
-fn absorb(scan: &mut Scan, line: Line) {
+fn absorb(scan: &mut Scan, line: Line, code: &str, entry_forms: bool, capital_names: bool) {
+    if (!line.lang_code.is_empty() && line.lang_code != code) || line.word.is_empty() {
+        return;
+    }
     if SKIPPED_POS.contains(&line.pos.as_str()) || !is_plain_word(&line.word) {
+        return;
+    }
+    if capital_names && line.word.chars().next().is_some_and(char::is_uppercase) {
         return;
     }
     let mut text = String::new();
@@ -137,6 +172,14 @@ fn absorb(scan: &mut Scan, line: Line) {
     if text.trim().is_empty() {
         return;
     }
+    if entry_forms {
+        for f in &line.forms {
+            let form = f.form.replace('\u{301}', "");
+            if is_plain_word(&form) && form != line.word {
+                scan.forms.push((form, line.word.clone()));
+            }
+        }
+    }
     scan.entries.push(Entry {
         headwords: vec![line.word],
         text,
@@ -146,11 +189,13 @@ fn absorb(scan: &mut Scan, line: Line) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::Graph;
+    use crate::language::{ENGLISH, FRENCH};
 
     const FIXTURE: &str = include_str!("../../tests/fixtures/wiktionary.jsonl");
 
     fn fixture() -> Scan {
-        scan_lines(FIXTURE.as_bytes()).unwrap()
+        scan_lines(FIXTURE.as_bytes(), "en", false, false).unwrap()
     }
 
     fn text_of<'a>(s: &'a Scan, w: &str) -> Vec<&'a str> {
@@ -224,10 +269,10 @@ mod tests {
     fn parse_reads_a_file_from_disk() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/wiktionary.jsonl");
-        let (entries, forms) = parse(&path).unwrap();
+        let (entries, forms) = parse(&path, &ENGLISH, false).unwrap();
         assert_eq!(entries.len(), fixture().entries.len());
         assert_eq!(forms, fixture().forms);
-        assert!(parse(&path.with_extension("missing")).is_err());
+        assert!(parse(&path.with_extension("missing"), &ENGLISH, false).is_err());
     }
 
     #[test]
@@ -263,8 +308,143 @@ mod tests {
     #[test]
     fn invalid_utf8_counts_as_malformed() {
         let data = b"{\"word\": \"a\", \"pos\": \"noun\", \"senses\": [{\"glosses\": [\"x\"]}]}\n\xff\xfe\n{\"word\": \"b\", \"pos\": \"noun\", \"senses\": [{\"glosses\": [\"y\"]}]}\n";
-        let s = scan_lines(&data[..]).unwrap();
+        let s = scan_lines(&data[..], "en", false, false).unwrap();
         assert_eq!(s.malformed, 1);
         assert_eq!(s.entries.len(), 2);
+    }
+
+    // Lines from kaikki.org's extractions of the French, German and Russian Wiktionaries (CC BY-SA 4.0).
+    const FR: &str = include_str!("../../tests/fixtures/wiktionary-fr.jsonl");
+    const DE: &str = include_str!("../../tests/fixtures/wiktionary-de.jsonl");
+    const RU: &str = include_str!("../../tests/fixtures/wiktionary-ru.jsonl");
+
+    fn native(data: &str, code: &str, entry_forms: bool) -> Scan {
+        scan_lines(data.as_bytes(), code, entry_forms, code == "ru").unwrap()
+    }
+
+    fn has_pair(s: &Scan, form: &str, base: &str) -> bool {
+        s.forms.contains(&(form.to_string(), base.to_string()))
+    }
+
+    #[test]
+    fn native_editions_keep_only_their_own_language() {
+        for (data, code, other) in [(FR, "fr", "dog"), (DE, "de", "species")] {
+            let s = native(data, code, false);
+            assert!(text_of(&s, other).is_empty(), "{other}");
+            assert_eq!(s.malformed, 0);
+        }
+        assert!(text_of(&native(FR, "en", false), "accueil").is_empty());
+        assert!(!text_of(&native(FR, "en", false), "dog").is_empty());
+    }
+
+    #[test]
+    fn redirect_lines_have_no_word_and_are_not_malformed() {
+        for (data, code) in [(FR, "fr"), (DE, "de"), (RU, "ru")] {
+            let s = native(data, code, false);
+            assert_eq!(s.malformed, 0);
+            let redirects: String = data
+                .lines()
+                .filter(|l| l.contains("hard-redirect"))
+                .map(|l| format!("{l}\n"))
+                .collect();
+            assert!(!redirects.is_empty());
+            let s = native(&redirects, code, true);
+            assert_eq!(s.malformed, 0);
+            assert!(s.entries.is_empty() && s.forms.is_empty());
+        }
+    }
+
+    #[test]
+    fn french_keeps_lemma_senses_and_drops_forms_and_characters() {
+        let s = native(FR, "fr", false);
+        assert!(text_of(&s, "accueil")[0].contains("Lieu où sont accueillies"));
+        assert!(text_of(&s, "lire")[0].contains("Interpréter des informations"));
+        for w in ["encyclopédie", "bar", "O"] {
+            assert!(text_of(&s, w).is_empty(), "{w}");
+        }
+        assert!(has_pair(&s, "encyclopédie", "encyclopédier"));
+        assert!(has_pair(&s, "bar", "bard"));
+    }
+
+    #[test]
+    fn german_alt_of_without_glosses_still_records_the_pair() {
+        let s = native(DE, "de", false);
+        assert!(has_pair(&s, "Mohr", "Moor"));
+        assert!(has_pair(&s, "lieben", "lieb"));
+        assert!(text_of(&s, "lieben")[0].contains("Zuneigung"));
+        assert_eq!(text_of(&s, "lieben").len(), 1);
+        assert!(text_of(&s, "Tribus")[0].contains("Wahlbezirk"));
+    }
+
+    #[test]
+    fn russian_skips_no_gloss_entries_and_records_form_of() {
+        let s = native(RU, "ru", false);
+        assert!(text_of(&s, "это").is_empty());
+        assert!(text_of(&s, "деньги").is_empty());
+        assert!(has_pair(&s, "деньги", "деньга"));
+        assert!(text_of(&s, "да")[0].contains("утвердительный ответ"));
+    }
+
+    #[test]
+    fn entry_forms_add_single_word_inflections_of_the_headword() {
+        let s = native(DE, "de", true);
+        assert!(has_pair(&s, "Triben", "Tribus"));
+        assert!(has_pair(&s, "liebst", "lieben"));
+        assert!(!s.forms.iter().any(|(f, _)| f == "liebe!"));
+        let s = native(FR, "fr", true);
+        assert!(has_pair(&s, "accueils", "accueil"));
+        assert!(has_pair(&s, "lisant", "lire"));
+        assert!(
+            !s.forms
+                .iter()
+                .any(|(f, _)| f.contains(' ') || f.contains('\u{2019}'))
+        );
+        assert!(!s.forms.iter().any(|(f, b)| f == b));
+        assert!(
+            !native(FR, "fr", false)
+                .forms
+                .iter()
+                .any(|(f, _)| f == "accueils")
+        );
+    }
+
+    #[test]
+    fn russian_drops_capitalised_headwords_as_names() {
+        let s = native(RU, "ru", false);
+        assert!(text_of(&s, "Иван").is_empty());
+        assert!(!text_of(&s, "да").is_empty());
+        let s = scan_lines(RU.as_bytes(), "ru", false, false).unwrap();
+        assert!(!text_of(&s, "Иван").is_empty());
+    }
+
+    #[test]
+    fn entry_forms_drop_russian_stress_marks() {
+        let s = native(RU, "ru", true);
+        assert!(has_pair(&s, "публицисты", "публицист"));
+        assert!(has_pair(&s, "публициста", "публицист"));
+        assert!(!s.forms.iter().any(|(f, _)| f.contains('\u{301}')));
+    }
+
+    #[test]
+    fn french_elision_links_a_gloss_to_the_elided_headword() {
+        let entry = |w: &str, text: &str| Entry {
+            headwords: vec![w.to_string()],
+            text: text.to_string(),
+        };
+        let entries = [
+            entry("accueil", "Lieu d\u{2019}accueil de l'homme."),
+            entry("homme", "Être humain."),
+        ];
+        let edges = |lang: &Language| {
+            let (g, _) = Graph::build(&entries, &[], lang);
+            let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+            (g.self_loop[id("accueil")], g.out(id("homme")).len())
+        };
+        assert_eq!(edges(&FRENCH), (true, 1));
+        let plain = Language {
+            elisions: &[],
+            ..FRENCH
+        };
+        assert_eq!(edges(&plain), (false, 0));
     }
 }

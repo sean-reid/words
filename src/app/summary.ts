@@ -104,6 +104,9 @@ const SOURCE_NAMES: Record<string, string> = {
   "webster-1913": "Project Gutenberg",
   wordnet: "Princeton WordNet",
   "wiktionary-en": "English Wiktionary",
+  "wiktionary-fr": "French Wiktionary",
+  "wiktionary-de": "German Wiktionary",
+  "wiktionary-ru": "Russian Wiktionary",
   "toki-pona": "lipu Linku",
   shuowen: "shuowenjiezi/shuowen",
 };

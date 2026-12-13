@@ -541,6 +541,16 @@ test("summary words link to their pages", async ({ page }) => {
   await expect(wordHeading(page)).toHaveText(word);
 });
 
+test("a path in another case opens the stored word and takes its address", async ({
+  page,
+}) => {
+  await open(page, `${DICT}/Moon`);
+  await expect(wordHeading(page)).toHaveText("moon");
+  await expect(page).toHaveURL(`${DICT}/moon`);
+  await page.goBack();
+  await expect(page).not.toHaveURL(`${DICT}/Moon`);
+});
+
 test("a word that is not in the dictionary says so", async ({ page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
