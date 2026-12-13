@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
+import { gzipSync } from "node:zlib";
 import { join } from "node:path";
 
 export const VERSION = "2026-12-12.1";
@@ -36,6 +37,7 @@ export interface Bucket {
   hits: string[];
   down: { value: boolean; match: RegExp | null };
   chunked: { value: boolean };
+  gzip: { value: boolean };
   close(): Promise<void>;
 }
 
@@ -43,6 +45,7 @@ export async function serve(root: string): Promise<Bucket> {
   const hits: string[] = [];
   const down = { value: false, match: null as RegExp | null };
   const chunked = { value: false };
+  const gzip = { value: false };
   const server: Server = createServer((req, res) => {
     const path = (req.url ?? "").split("?")[0]!;
     hits.push(path);
@@ -51,7 +54,11 @@ export async function serve(root: string): Promise<Bucket> {
       return res.end();
     }
     try {
-      const body = readFileSync(join(root, path.replace(/^\/data\//, "")));
+      let body = readFileSync(join(root, path.replace(/^\/data\//, "")));
+      if (gzip.value && path.endsWith(".bin")) {
+        body = gzipSync(body, { level: 9 });
+        res.setHeader("content-encoding", "gzip");
+      }
       if (!chunked.value) res.setHeader("content-length", body.length);
       const half = Math.ceil(body.length / 2);
       res.write(body.subarray(0, half));
@@ -68,6 +75,7 @@ export async function serve(root: string): Promise<Bucket> {
     hits,
     down,
     chunked,
+    gzip,
     close: () => new Promise((r) => server.close(() => r())),
   };
 }
