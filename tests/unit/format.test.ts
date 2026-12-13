@@ -22,6 +22,20 @@ function bytes(file: string): ArrayBuffer {
   ) as ArrayBuffer;
 }
 
+interface Meta {
+  bands: number[];
+  core: number;
+  kernel: number;
+  grounding_set: number;
+  self_loops: number;
+  function_words: number;
+  files: { file: string; bytes: number; gzip: number; sha256: string }[];
+}
+
+function readMeta(): Meta {
+  return JSON.parse(readFileSync(join(out!, "meta.json"), "utf8")) as Meta;
+}
+
 const WORDS = [
   "bright",
   "dark",
@@ -42,13 +56,13 @@ describe.skipIf(!out)("data format v1 from the wordgraph fixture", () => {
   let graph: Graph;
   let layout: ReturnType<typeof decodeLayout>;
   let metrics: Metrics;
-  let meta: Record<string, any>;
+  let meta: ReturnType<typeof readMeta>;
   beforeAll(() => {
     words = decodeWords(bytes("words.bin"));
     graph = decodeGraph(bytes("graph.bin"));
     layout = decodeLayout(bytes("layout.bin"));
     metrics = decodeMetrics(bytes("metrics.bin"));
-    meta = JSON.parse(readFileSync(join(out!, "meta.json"), "utf8"));
+    meta = readMeta();
   });
   const id = (w: string) => {
     const i = words.find(w);
