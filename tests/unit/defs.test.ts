@@ -1,6 +1,6 @@
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createLoader } from "../../src/app/data";
 import { decodeDefs } from "../../src/data/defs";
 import { decodeWords } from "../../src/data/format";
@@ -167,8 +167,12 @@ describe.skipIf(!process.env.WORDGRAPH_OUT)(
   "defs written by the Webster fixture",
   () => {
     const out = process.env.WORDGRAPH_OUT!;
-    const words = decodeWords(viewOf(out, "words.bin"));
-    const shard = decodeDefs(viewOf(out, "defs/000.bin"), words.n);
+    let words: ReturnType<typeof decodeWords>;
+    let shard: ReturnType<typeof decodeDefs>;
+    beforeAll(() => {
+      words = decodeWords(viewOf(out, "words.bin"));
+      shard = decodeDefs(viewOf(out, "defs/000.bin"), words.n);
+    });
 
     it("covers every word and links tokens to the words they name", () => {
       expect(shard.first).toBe(0);
