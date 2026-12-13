@@ -201,6 +201,7 @@ mod tests {
     use super::*;
     use crate::graph::Graph;
     use crate::language::{CZECH, DUTCH, ENGLISH, FRENCH, GREEK, POLISH};
+    use crate::source::SOURCES;
 
     const FIXTURE: &str = include_str!("../../tests/fixtures/wiktionary.jsonl");
 
@@ -323,7 +324,7 @@ mod tests {
         assert_eq!(s.entries.len(), 2);
     }
 
-    // Lines from kaikki.org's extractions of the French, German and Russian Wiktionaries (CC BY-SA 4.0).
+    // Lines from kaikki.org's Wiktionary extractions (CC BY-SA 4.0).
     const FR: &str = include_str!("../../tests/fixtures/wiktionary-fr.jsonl");
     const DE: &str = include_str!("../../tests/fixtures/wiktionary-de.jsonl");
     const RU: &str = include_str!("../../tests/fixtures/wiktionary-ru.jsonl");
@@ -343,7 +344,10 @@ mod tests {
     ];
 
     fn native(data: &str, code: &str, entry_forms: bool) -> Scan {
-        let names = ["ru", "nl", "pl", "cs", "el"].contains(&code);
+        let names = SOURCES
+            .iter()
+            .find(|i| i.lang.code == code)
+            .is_some_and(|i| i.lang.capital_names);
         scan_lines(data.as_bytes(), code, entry_forms, names).unwrap()
     }
 
@@ -554,5 +558,19 @@ mod tests {
         assert!(linked(&GREEK, EL, "ζώο", "ζωολογία", false));
         assert!(linked(&GREEK, EL, "ζώο", "ζωολογία", true));
         drops_name_keeps_word(&GREEK, EL, "Μπαλί", "ζωολογία");
+    }
+
+    #[test]
+    fn greek_capitalised_and_final_sigma_tokens_link_to_the_lowercase_headword() {
+        let entry = |w: &str, text: &str| Entry::new(vec![w.to_string()], text.to_string());
+        let entries = [
+            entry("λόγος", "Ζώο ΛΌΓΟΣ."),
+            entry("ζώο", "έμβιο ον"),
+            entry("ον", "ζώο"),
+        ];
+        let (g, _) = Graph::build(&entries, &[], &GREEK);
+        let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+        assert!(g.out(id("ζώο")).contains(&(id("λόγος") as u32)));
+        assert!(g.self_loop[id("λόγος")]);
     }
 }
