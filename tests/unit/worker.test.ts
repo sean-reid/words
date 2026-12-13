@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { gzipSync } from "node:zlib";
 import { Miniflare } from "miniflare";
 import worker, { type Env } from "../../worker/index";
@@ -602,6 +610,7 @@ describe("/data when the cache drops content-encoding on put", () => {
   const key = `${version}/webster-1913/stripped.bin`;
   const path = `/data/${key}`;
   const gz = { "accept-encoding": "gzip" };
+  const type = "application/vnd.example";
   const entries = new Map<string, { body: Uint8Array; headers: Headers }>();
   let real: PropertyDescriptor | undefined;
 
@@ -618,6 +627,16 @@ describe("/data when the cache drops content-encoding on put", () => {
       entries.set(req.url, { body: await bytes(res), headers });
     },
   };
+  const keyed = (suffix: string) =>
+    [...entries.keys()].find((k) => k.endsWith(suffix))!;
+  const warm = async (headers: Record<string, string>) => {
+    await (await call(path, { headers })).arrayBuffer();
+    await settle();
+  };
+  const put = () =>
+    env.DATA.put(key, packed, {
+      httpMetadata: { contentType: type, contentEncoding: "gzip" },
+    });
 
   beforeAll(async () => {
     real = Object.getOwnPropertyDescriptor(globalThis, "caches");
@@ -625,44 +644,49 @@ describe("/data when the cache drops content-encoding on put", () => {
       value: { default: fake },
       configurable: true,
     });
-    await env.DATA.put(key, packed, {
-      httpMetadata: { contentEncoding: "gzip" },
-    });
+    await put();
   });
 
   afterAll(() => {
     Object.defineProperty(globalThis, "caches", real!);
   });
 
+  beforeEach(() => entries.clear());
+
   it("serves a cache hit gzipped to a gzip client", async () => {
-    const cold = await call(path, { headers: gz });
-    expect(await bytes(cold)).toEqual(packed);
-    await settle();
+    await warm(gz);
     expect(entries.size).toBe(1);
     const stored = [...entries.values()][0]!;
     expect(stored.headers.get("content-encoding")).toBeNull();
+    expect(stored.headers.get("content-type")).toBe("application/octet-stream");
+    expect(stored.headers.get("cache-control")).toBe(
+      `${IMMUTABLE}, no-transform`,
+    );
     expect(stored.body).toEqual(packed);
 
     await env.DATA.delete(key);
     try {
-      const warm = await call(path, { headers: gz });
-      expect(warm.status).toBe(200);
-      expect(warm.headers.get("content-encoding")).toBe("gzip");
-      expect(warm.headers.get("x-words-encoding")).toBeNull();
-      expect(warm.headers.get("vary")).toBe("Accept-Encoding");
-      expect(warm.headers.get("content-type")).toBe("application/octet-stream");
-      expect(await bytes(warm)).toEqual(packed);
+      const res = await call(path, { headers: gz });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-encoding")).toBe("gzip");
+      expect(res.headers.get("content-length")).toBe(String(packed.length));
+      expect(res.headers.get("x-words-encoding")).toBeNull();
+      expect(res.headers.get("x-words-type")).toBeNull();
+      expect(res.headers.get("vary")).toBe("Accept-Encoding");
+      expect(res.headers.get("content-type")).toBe(type);
+      expect(res.headers.get("cache-control")).toBe(IMMUTABLE);
+      expect(await bytes(res)).toEqual(packed);
     } finally {
-      await env.DATA.put(key, packed, {
-        httpMetadata: { contentEncoding: "gzip" },
-      });
+      await put();
     }
   });
 
   it("never gives the marked entry to a client that does not accept gzip", async () => {
+    await warm(gz);
     const res = await call(path);
     expect(res.headers.get("content-encoding")).toBeNull();
     expect(res.headers.get("x-words-encoding")).toBeNull();
+    expect(res.headers.get("content-type")).toBe(type);
     expect(await bytes(res)).toEqual(unpacked);
     await settle();
     const second = await call(path);
@@ -671,13 +695,51 @@ describe("/data when the cache drops content-encoding on put", () => {
   });
 
   it("refuses a marked entry found under the identity key", async () => {
-    const identityKey = [...entries.keys()].find((k) =>
-      k.endsWith("identity"),
-    )!;
-    const gzipKey = [...entries.keys()].find((k) => k.endsWith("ae=gzip"))!;
-    entries.set(identityKey, entries.get(gzipKey)!);
+    await warm(gz);
+    await warm({});
+    entries.set(keyed("ae=identity2"), entries.get(keyed("ae=gzip2"))!);
     const res = await call(path);
     expect(res.headers.get("content-encoding")).toBeNull();
     expect(await bytes(res)).toEqual(unpacked);
   });
+
+  it.each(["ae=gzip", "ae=identity"])(
+    "never reads an unmarked entry under the old key %s",
+    async (suffix) => {
+      await warm(gz);
+      const origin = new URL(keyed("ae=gzip2")).origin;
+      entries.set(
+        `${origin}/data/${key.split("/").map(encodeURIComponent).join("/")}?${suffix}`,
+        {
+          body: new Uint8Array([9, 9, 9]),
+          headers: new Headers({ "content-type": "text/plain" }),
+        },
+      );
+      const res = await call(path, {
+        headers: suffix === "ae=gzip" ? gz : {},
+      });
+      expect(await bytes(res)).toEqual(
+        suffix === "ae=gzip" ? packed : unpacked,
+      );
+    },
+  );
+
+  it.each(["meta.json", "thumb.svg"])(
+    "caches %s unmarked and unchanged",
+    async (name) => {
+      const other = `${version}/webster-1913/${name}`;
+      await env.DATA.put(other, "{}");
+      await (await call(`/data/${other}`, { headers: gz })).arrayBuffer();
+      await settle();
+      const stored = [...entries.values()][0]!;
+      expect(stored.headers.get("x-words-encoding")).toBeNull();
+      expect(stored.headers.get("x-words-type")).toBeNull();
+      expect(stored.headers.get("cache-control")).toBe(IMMUTABLE);
+      const res = await call(`/data/${other}`, { headers: gz });
+      expect(res.headers.get("x-words-encoding")).toBeNull();
+      expect(res.headers.get("content-encoding")).toBeNull();
+      expect(res.headers.get("cache-control")).toBe(IMMUTABLE);
+      await res.arrayBuffer();
+    },
+  );
 });
