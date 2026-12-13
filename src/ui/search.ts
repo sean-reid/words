@@ -96,8 +96,12 @@ export function attachSearch(
     setActive(-1);
   };
 
-  const onInput = () => open();
+  const onInput = (e: Event) => {
+    if (!(e as InputEvent).isComposing) open();
+  };
+  const onCompositionEnd = () => open();
   const onKey = (e: KeyboardEvent) => {
+    if (e.isComposing) return;
     const isOpen = !list.hidden;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (!isOpen) open();
@@ -120,10 +124,12 @@ export function attachSearch(
   const onBlur = () => close();
 
   input.addEventListener("input", onInput);
+  input.addEventListener("compositionend", onCompositionEnd);
   input.addEventListener("keydown", onKey);
   input.addEventListener("blur", onBlur);
   return () => {
     input.removeEventListener("input", onInput);
+    input.removeEventListener("compositionend", onCompositionEnd);
     input.removeEventListener("keydown", onKey);
     input.removeEventListener("blur", onBlur);
     for (const a of [
