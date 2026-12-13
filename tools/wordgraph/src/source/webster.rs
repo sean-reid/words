@@ -98,6 +98,9 @@ fn definition_text(lines: &[&str]) -> String {
             }
             out.push_str(l);
             out.push(' ');
+            if ends_sentence(l) {
+                break;
+            }
         }
     }
     if out.is_empty()
@@ -111,6 +114,27 @@ fn definition_text(lines: &[&str]) -> String {
         out.push_str(after);
     }
     clean(&out)
+}
+
+/// Whether a line closes the definition sentence; quotations and citations follow on later lines.
+fn ends_sentence(line: &str) -> bool {
+    let mut t = line.trim_end();
+    while let Some(open) = t
+        .strip_suffix(']')
+        .and_then(|x| x.rfind('[').map(|i| &x[..i]))
+    {
+        t = open.trim_end();
+    }
+    t.ends_with('.') && !t.ends_with(" .")
+}
+
+/// Whether a parenthesised group is a subject label such as "(Mus.)" or "(Mar. Law)".
+fn is_label(inner: &str) -> bool {
+    inner.len() <= 24
+        && inner.contains('.')
+        && inner
+            .split_whitespace()
+            .all(|w| w.chars().next().is_some_and(char::is_uppercase))
 }
 
 /// Drops etymologies, usage labels, quotations, and the "Defn:" marker.
@@ -127,7 +151,20 @@ fn clean(s: &str) -> String {
             _ => {}
         }
     }
-    out.replace("Defn:", " ").replace("Etym:", " ")
+    let mut text = out.replace("Defn:", " ").replace("Etym:", " ");
+    while let Some((a, b)) = text
+        .find('(')
+        .and_then(|a| text[a..].find(')').map(|b| (a, a + b)))
+    {
+        let inner = text[a + 1..b].to_string();
+        let keep = if is_label(&inner) {
+            " ".to_string()
+        } else {
+            format!(" {inner} ")
+        };
+        text.replace_range(a..=b, &keep);
+    }
+    text
 }
 
 #[cfg(test)]
@@ -149,6 +186,19 @@ mod tests {
         assert!(e[1].text.contains("A property of light."));
         assert!(!e[1].text.contains("Obs"));
         assert!(!e[1].text.contains("Not a definition"));
+    }
+
+    #[test]
+    fn drops_unquoted_quotations_and_labels() {
+        let e = parse(
+            "ABANDON\nA*ban\"don, v.t.\n\n1. To cast or drive out; to reject. [Obs.]\nThat he might abandon them. Udall.\n\n2. (Mar. Law) To give up;\nto quit (as a claim).\nHope could not be abandoned. I. Taylor.\n",
+        );
+        assert!(e[0].text.contains("to reject"));
+        assert!(e[0].text.contains("to quit"));
+        assert!(e[0].text.contains("as a claim"));
+        assert!(!e[0].text.contains("Udall"));
+        assert!(!e[0].text.contains("Taylor"));
+        assert!(!e[0].text.contains("Mar"));
     }
 
     #[test]

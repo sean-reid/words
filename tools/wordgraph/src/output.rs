@@ -1,10 +1,13 @@
 use crate::graph::{BuildReport, Graph};
 use crate::metrics::{cliques, components, cycles, grounding, kernel, pagerank};
-use crate::{layout, render};
+use crate::render;
 use flate2::{Compression, write::GzEncoder};
 use serde_json::json;
 use std::io::Write;
 use std::time::Instant;
+
+/// The most used words, left out of the layout backbone because they link everything to everything.
+const HUBS: usize = 100;
 
 fn timed<T>(label: &str, f: impl FnOnce() -> T) -> T {
     let t = Instant::now();
@@ -67,6 +70,25 @@ pub fn run(g: &Graph, report: &BuildReport, outdir: &str) -> anyhow::Result<()> 
     assert!(grounding::is_acyclic_without(&kg, &ground_k));
     let ground: Vec<u32> = ground_k.iter().map(|&i| kback[i as usize]).collect();
 
+    let stop = crate::stopwords::flags(&g.words);
+    let content: Vec<bool> = stop.iter().map(|&s| !s).collect();
+    let (cg, cback) = g.induced(&content);
+    let c_outdeg: Vec<u32> = (0..cg.n()).map(|u| cg.out(u).len() as u32).collect();
+    let c_two = cycles::two_cycles(&cg);
+    let c_cl = timed("content cliques", || {
+        cliques::maximal_cliques(&cliques::mutual(&cg))
+    });
+    let mut c_big = c_cl.clone();
+    c_big.sort_by_key(|c| std::cmp::Reverse(c.len()));
+    let mut c_hist = std::collections::BTreeMap::<usize, usize>::new();
+    for c in &c_cl {
+        *c_hist.entry(c.len()).or_default() += 1;
+    }
+    let pair_score =
+        |&(a, b): &(u32, u32)| std::cmp::Reverse(c_outdeg[a as usize].min(c_outdeg[b as usize]));
+    let mut c_two_ranked = c_two.clone();
+    c_two_ranked.sort_by_key(pair_score);
+    let _ = &cback;
     let longest = (0..n)
         .max_by_key(|&v| (girth[v], std::cmp::Reverse(v)))
         .unwrap();
@@ -102,31 +124,14 @@ pub fn run(g: &Graph, report: &BuildReport, outdir: &str) -> anyhow::Result<()> 
         .map(|u| g.words[u].clone())
         .collect();
 
-    let layout_edges = timed("backbone", || {
-        crate::backbone::sparsify(g, hub_cut(), env_f32("EXP", 0.5))
-    });
-    eprintln!("layout edges: {}", layout_edges.len());
-    let params = layout::Params {
-        iterations: iterations(),
-        scaling: env_f32("SCALING", 2.0),
-        gravity: env_f32("GRAVITY", 1.0),
-        theta: 1.2,
+    let backbone = timed("backbone", || crate::backbone::sparsify(g, HUBS, 0.5));
+    let weights = crate::embed::fuzzy_weights(n, &backbone);
+    let params = crate::embed::Params {
+        epochs: 400,
+        negatives: 5,
         seed: 7,
-        linlog: std::env::var("LINLOG").is_ok(),
-        tolerance: env_f32("TOL", 1.0),
-        verbose: true,
     };
-    let pos = if std::env::var("FA2").is_ok() {
-        timed("layout", || layout::layout(g, &layout_edges, &params))
-    } else {
-        let w = crate::embed::fuzzy_weights(n, &layout_edges);
-        let ep = crate::embed::Params {
-            epochs: iterations(),
-            negatives: 5,
-            seed: 7,
-        };
-        timed("layout", || crate::embed::embed(n, &w, &ep))
-    };
+    let embedding = timed("embed", || crate::embed::embed(n, &weights, &params));
     let core: Vec<bool> = scc.iter().map(|&c| c == core_id).collect();
     let band: Vec<u8> = (0..n)
         .map(|u| {
@@ -143,11 +148,7 @@ pub fn run(g: &Graph, report: &BuildReport, outdir: &str) -> anyhow::Result<()> 
             }
         })
         .collect();
-    let pos = if std::env::var("NORINGS").is_ok() {
-        pos
-    } else {
-        crate::rings::rings(&pos, &band, 5, 0.04)
-    };
+    let pos = crate::rings::rings(&embedding, &band, 5, 0.04);
     timed("render", || {
         render::png(&format!("{outdir}/layout.png"), &pos, &core, 2000)
     })?;
@@ -221,6 +222,15 @@ pub fn run(g: &Graph, report: &BuildReport, outdir: &str) -> anyhow::Result<()> 
         "cliques": cl.len(),
         "clique_hist": clique_hist,
         "largest_cliques": big_cliques.iter().take(10).map(|c| words_of(g, c)).collect::<Vec<_>>(),
+        "function_words": stop.iter().filter(|&&s| s).count(),
+        "content": {
+            "top_used": top_by(&cg, &c_outdeg, 25),
+            "two_cycles": c_two.len(),
+            "two_cycle_top": c_two_ranked.iter().take(30).map(|&(a, b)| [cg.words[a as usize].clone(), cg.words[b as usize].clone()]).collect::<Vec<_>>(),
+            "cliques": c_cl.len(),
+            "clique_hist": c_hist,
+            "largest_cliques": c_big.iter().take(15).map(|c| words_of(&cg, c)).collect::<Vec<_>>(),
+        },
         "max_depth": max_depth,
         "deepest": deepest,
         "unreachable_from_kernel": depth.iter().filter(|d| d.is_none()).count(),
@@ -239,25 +249,4 @@ fn varint(out: &mut Vec<u8>, mut x: u32) {
         x >>= 7;
     }
     out.push(x as u8);
-}
-
-fn iterations() -> usize {
-    std::env::var("ITER")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(300)
-}
-
-fn env_f32(k: &str, d: f32) -> f32 {
-    std::env::var(k)
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(d)
-}
-
-fn hub_cut() -> usize {
-    std::env::var("HUBS")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(100)
 }

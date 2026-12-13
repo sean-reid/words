@@ -110,14 +110,29 @@ const SUFFIXES: &[(&str, &str)] = &[
 pub struct Lemmatizer<'a> {
     index: &'a HashMap<String, u32>,
     irregular: HashMap<&'static str, &'static str>,
+    usage: Vec<u32>,
 }
 
 impl<'a> Lemmatizer<'a> {
     pub fn new(index: &'a HashMap<String, u32>) -> Self {
+        let n = index.values().map(|&i| i as usize + 1).max().unwrap_or(0);
         Self {
             index,
             irregular: IRREGULAR.iter().copied().collect(),
+            usage: vec![0; n],
         }
+    }
+
+    /// Breaks ties between candidate base forms by how often each appears verbatim in `texts`.
+    pub fn with_usage<'t>(mut self, texts: impl Iterator<Item = &'t str>) -> Self {
+        for t in texts {
+            for tok in tokens(t) {
+                if let Some(&id) = self.index.get(&tok) {
+                    self.usage[id as usize] += 1;
+                }
+            }
+        }
+        self
     }
 
     /// Resolves a lowercase token to a headword id: the token itself, an irregular form, then suffix rules.
@@ -128,6 +143,12 @@ impl<'a> Lemmatizer<'a> {
         if let Some(base) = self.irregular.get(token) {
             return self.index.get(*base).copied();
         }
+        let mut best: Option<u32> = None;
+        let mut consider = |id: u32| {
+            if best.is_none_or(|b| self.usage[id as usize] > self.usage[b as usize]) {
+                best = Some(id);
+            }
+        };
         for (suffix, repl) in SUFFIXES {
             let Some(stem) = token.strip_suffix(suffix) else {
                 continue;
@@ -135,19 +156,17 @@ impl<'a> Lemmatizer<'a> {
             if stem.chars().count() < 2 {
                 continue;
             }
-            let cand = format!("{stem}{repl}");
-            if let Some(&id) = self.index.get(&cand) {
-                return Some(id);
+            if let Some(&id) = self.index.get(&format!("{stem}{repl}")) {
+                consider(id);
             }
             if repl.is_empty()
                 && let Some(undoubled) = undouble(stem)
+                && let Some(&id) = self.index.get(undoubled)
             {
-                if let Some(&id) = self.index.get(undoubled) {
-                    return Some(id);
-                }
+                consider(id);
             }
         }
-        None
+        best
     }
 }
 
@@ -195,6 +214,14 @@ mod tests {
         assert_eq!(get("quickly"), Some("quick"));
         assert_eq!(get("wings"), Some("wings"));
         assert_eq!(get("zzzs"), None);
+    }
+
+    #[test]
+    fn prefers_the_more_used_base_form() {
+        let words = ["call", "calle"];
+        let index = idx(&words);
+        let l = Lemmatizer::new(&index).with_usage(["to call, call out", "calle"].into_iter());
+        assert_eq!(l.resolve("called").map(|i| words[i as usize]), Some("call"));
     }
 
     #[test]

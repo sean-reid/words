@@ -81,7 +81,7 @@ impl Graph {
             t.push_str(&e.text);
             t.push(' ');
         }
-        let lem = Lemmatizer::new(&index);
+        let lem = Lemmatizer::new(&index).with_usage(texts.iter().map(String::as_str));
         let mut edges = Vec::new();
         let mut self_loop = vec![false; words.len()];
         let mut unresolved: HashMap<String, usize> = HashMap::new();
@@ -136,6 +136,33 @@ fn csr(n: usize, edges: impl Iterator<Item = (u32, u32)> + Clone) -> (Vec<u32>, 
     (off, adj)
 }
 
+impl Graph {
+    /// The subgraph induced by `keep`, with a map from new ids back to old ones.
+    pub fn induced(&self, keep: &[bool]) -> (Graph, Vec<u32>) {
+        let back: Vec<u32> = (0..self.n() as u32).filter(|&u| keep[u as usize]).collect();
+        let mut fwd = vec![u32::MAX; self.n()];
+        for (i, &u) in back.iter().enumerate() {
+            fwd[u as usize] = i as u32;
+        }
+        let edges = back
+            .iter()
+            .flat_map(|&u| {
+                self.out(u as usize)
+                    .iter()
+                    .filter(|&&v| keep[v as usize])
+                    .map(move |&v| (u, v))
+            })
+            .map(|(u, v)| (fwd[u as usize], fwd[v as usize]))
+            .collect();
+        let words = back
+            .iter()
+            .map(|&u| self.words[u as usize].clone())
+            .collect();
+        let self_loop = back.iter().map(|&u| self.self_loop[u as usize]).collect();
+        (Graph::from_edges(words, edges, self_loop), back)
+    }
+}
+
 #[cfg(test)]
 pub fn tiny(n: usize, edges: &[(u32, u32)]) -> Graph {
     Graph::from_edges(
@@ -186,32 +213,5 @@ mod tests {
         assert!(g.out(id("dog") as usize).contains(&id("bark")));
         assert!(g.inn(id("dog") as usize).contains(&id("a")));
         assert!(g.self_loop[id("a") as usize]);
-    }
-}
-
-impl Graph {
-    /// The subgraph induced by `keep`, with a map from new ids back to old ones.
-    pub fn induced(&self, keep: &[bool]) -> (Graph, Vec<u32>) {
-        let back: Vec<u32> = (0..self.n() as u32).filter(|&u| keep[u as usize]).collect();
-        let mut fwd = vec![u32::MAX; self.n()];
-        for (i, &u) in back.iter().enumerate() {
-            fwd[u as usize] = i as u32;
-        }
-        let edges = back
-            .iter()
-            .flat_map(|&u| {
-                self.out(u as usize)
-                    .iter()
-                    .filter(|&&v| keep[v as usize])
-                    .map(move |&v| (u, v))
-            })
-            .map(|(u, v)| (fwd[u as usize], fwd[v as usize]))
-            .collect();
-        let words = back
-            .iter()
-            .map(|&u| self.words[u as usize].clone())
-            .collect();
-        let self_loop = back.iter().map(|&u| self.self_loop[u as usize]).collect();
-        (Graph::from_edges(words, edges, self_loop), back)
     }
 }

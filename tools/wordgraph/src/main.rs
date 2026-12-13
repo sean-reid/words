@@ -1,13 +1,13 @@
 mod backbone;
 mod embed;
 mod graph;
-mod layout;
 mod lemma;
 mod metrics;
 mod output;
 mod render;
 mod rings;
 mod source;
+mod stopwords;
 
 use anyhow::{Context, bail};
 use std::time::Instant;

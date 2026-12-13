@@ -48,7 +48,7 @@ pub fn sparsify(g: &Graph, hubs: usize, exponent: f32) -> Vec<(u32, u32, f32)> {
             })
         })
         .collect();
-    edges.sort_unstable_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+    edges.sort_unstable_by_key(|e| (e.0, e.1));
     edges.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
     edges
 }
