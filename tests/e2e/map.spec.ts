@@ -332,27 +332,31 @@ test.describe("map", () => {
         contentType: "font/woff2",
       });
     });
-    await open(page);
-    await page.evaluate(() => {
-      const face = document.createElement("style");
-      face.textContent =
-        '@font-face { font-family: "Late Serif"; src: url("/late-serif.woff2"); }';
-      document.head.append(face);
-      const stage = document.getElementById("stage")!;
-      stage.style.setProperty("--serif", '"Late Serif", monospace');
-      window.demo.remount();
-    });
-    await expect
-      .poll(() => page.evaluate(() => document.fonts.status))
-      .toBe("loading");
     const labels = () =>
       page.evaluate(() =>
         document
           .querySelectorAll<HTMLCanvasElement>("#stage canvas")[1]!
           .toDataURL(),
       );
-    const fallback = await labels();
-    release();
+    let fallback: string;
+    try {
+      await open(page);
+      await page.evaluate(() => {
+        const face = document.createElement("style");
+        face.textContent =
+          '@font-face { font-family: "Late Serif"; src: url("/late-serif.woff2"); }';
+        document.head.append(face);
+        const stage = document.getElementById("stage")!;
+        stage.style.setProperty("--serif", '"Late Serif", monospace');
+        window.demo.remount();
+      });
+      await expect
+        .poll(() => page.evaluate(() => document.fonts.status))
+        .toBe("loading");
+      fallback = await labels();
+    } finally {
+      release();
+    }
     await expect
       .poll(() => page.evaluate(() => document.fonts.status))
       .toBe("loaded");

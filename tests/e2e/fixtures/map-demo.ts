@@ -144,10 +144,13 @@ window.demo = {
   timeSelect,
 };
 const css = getComputedStyle(document.documentElement);
+const serif = css.getPropertyValue("--serif");
 await Promise.all(
-  ["--serif", "--mono"].map((v) =>
-    document.fonts.load(`16px ${css.getPropertyValue(v)}`),
-  ),
+  [
+    `16px ${serif}`,
+    `italic 600 16px ${serif}`,
+    `500 16px ${css.getPropertyValue("--mono")}`,
+  ].map((f) => document.fonts.load(f)),
 );
 await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 document.documentElement.dataset.ready = "1";
