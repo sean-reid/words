@@ -1,80 +1,11 @@
+use crate::source::wordnet;
 use std::collections::HashMap;
 
 const IRREGULAR: &[(&str, &str)] = &[
-    ("am", "be"),
-    ("is", "be"),
-    ("are", "be"),
-    ("was", "be"),
-    ("were", "be"),
-    ("been", "be"),
     ("being", "be"),
-    ("has", "have"),
-    ("had", "have"),
     ("having", "have"),
-    ("did", "do"),
     ("does", "do"),
-    ("done", "do"),
-    ("went", "go"),
-    ("gone", "go"),
-    ("made", "make"),
-    ("said", "say"),
-    ("took", "take"),
-    ("taken", "take"),
-    ("gave", "give"),
-    ("given", "give"),
-    ("came", "come"),
-    ("saw", "see"),
-    ("seen", "see"),
-    ("knew", "know"),
-    ("known", "know"),
-    ("got", "get"),
-    ("gotten", "get"),
-    ("thought", "think"),
-    ("brought", "bring"),
-    ("bought", "buy"),
-    ("found", "find"),
-    ("told", "tell"),
-    ("felt", "feel"),
-    ("kept", "keep"),
-    ("held", "hold"),
-    ("stood", "stand"),
-    ("wrote", "write"),
-    ("written", "write"),
-    ("spoke", "speak"),
-    ("spoken", "speak"),
-    ("broke", "break"),
-    ("broken", "break"),
-    ("chose", "choose"),
-    ("chosen", "choose"),
-    ("ate", "eat"),
-    ("eaten", "eat"),
-    ("fell", "fall"),
-    ("fallen", "fall"),
-    ("began", "begin"),
-    ("begun", "begin"),
-    ("ran", "run"),
-    ("grew", "grow"),
-    ("grown", "grow"),
-    ("threw", "throw"),
-    ("thrown", "throw"),
-    ("drew", "draw"),
-    ("drawn", "draw"),
-    ("flew", "fly"),
-    ("flown", "fly"),
-    ("wore", "wear"),
-    ("worn", "wear"),
-    ("men", "man"),
     ("women", "woman"),
-    ("children", "child"),
-    ("mice", "mouse"),
-    ("feet", "foot"),
-    ("teeth", "tooth"),
-    ("geese", "goose"),
-    ("oxen", "ox"),
-    ("better", "good"),
-    ("best", "good"),
-    ("worse", "bad"),
-    ("worst", "bad"),
     ("an", "a"),
 ];
 
@@ -109,18 +40,40 @@ const SUFFIXES: &[(&str, &str)] = &[
 
 pub struct Lemmatizer<'a> {
     index: &'a HashMap<String, u32>,
-    irregular: HashMap<&'static str, &'static str>,
+    forms: HashMap<String, Vec<String>>,
     usage: Vec<u32>,
 }
 
 impl<'a> Lemmatizer<'a> {
     pub fn new(index: &'a HashMap<String, u32>) -> Self {
         let n = index.values().map(|&i| i as usize + 1).max().unwrap_or(0);
-        Self {
+        let mut lem = Self {
             index,
-            irregular: IRREGULAR.iter().copied().collect(),
+            forms: HashMap::new(),
             usage: vec![0; n],
+        };
+        for (form, base) in wordnet::exceptions().chain(IRREGULAR.iter().copied()) {
+            lem.add_form(form, base);
         }
+        lem
+    }
+
+    fn add_form(&mut self, form: &str, base: &str) {
+        let bases = self.forms.entry(form.to_lowercase()).or_default();
+        if !bases.iter().any(|b| b == base) {
+            bases.push(base.to_string());
+        }
+    }
+
+    /// Among candidate ids, the most used; the first wins ties.
+    fn most_used(&self, ids: impl Iterator<Item = u32>) -> Option<u32> {
+        let mut best: Option<u32> = None;
+        for id in ids {
+            if best.is_none_or(|b| self.usage[id as usize] > self.usage[b as usize]) {
+                best = Some(id);
+            }
+        }
+        best
     }
 
     /// Breaks ties between candidate base forms by how often each appears verbatim in `texts`.
@@ -154,15 +107,13 @@ impl<'a> Lemmatizer<'a> {
         }
         let token = token.word.to_lowercase();
         let token = token.as_str();
-        if let Some(base) = self.irregular.get(token) {
-            return self.index.get(*base).copied();
-        }
-        let mut best: Option<u32> = None;
-        let mut consider = |id: u32| {
-            if best.is_none_or(|b| self.usage[id as usize] > self.usage[b as usize]) {
-                best = Some(id);
+        if let Some(bases) = self.forms.get(token) {
+            let headwords = bases.iter().filter_map(|b| self.index.get(b).copied());
+            if let Some(id) = self.most_used(headwords) {
+                return Some(id);
             }
-        };
+        }
+        let mut candidates = Vec::new();
         for (suffix, repl) in SUFFIXES {
             let Some(stem) = token.strip_suffix(suffix) else {
                 continue;
@@ -171,16 +122,16 @@ impl<'a> Lemmatizer<'a> {
                 continue;
             }
             if let Some(&id) = self.index.get(&format!("{stem}{repl}")) {
-                consider(id);
+                candidates.push(id);
             }
             if repl.is_empty()
                 && let Some(undoubled) = undouble(stem)
                 && let Some(&id) = self.index.get(undoubled)
             {
-                consider(id);
+                candidates.push(id);
             }
         }
-        best
+        self.most_used(candidates.into_iter())
     }
 }
 
@@ -271,6 +222,39 @@ mod tests {
         assert_eq!(get("quickly"), Some("quick"));
         assert_eq!(get("wings"), Some("wings"));
         assert_eq!(get("zzzs"), None);
+    }
+
+    fn word(l: &Lemmatizer, t: &str) -> Option<u32> {
+        l.resolve(&Token {
+            word: t,
+            starts_sentence: false,
+        })
+    }
+
+    #[test]
+    fn exception_lists_pick_the_base_that_is_a_headword() {
+        let words = ["axis", "leave", "leaf", "lie"];
+        let index = idx(&words);
+        let l = Lemmatizer::new(&index);
+        assert_eq!(word(&l, "axes"), Some(0));
+        assert_eq!(word(&l, "lay"), Some(3));
+        assert_eq!(word(&l, "leaves"), Some(2));
+    }
+
+    #[test]
+    fn exception_lists_break_ties_by_usage() {
+        let words = ["leave", "leaf"];
+        let index = idx(&words);
+        let l = Lemmatizer::new(&index).with_usage(["leaf leaf green", "leave"].into_iter());
+        assert_eq!(word(&l, "leaves"), Some(1));
+    }
+
+    #[test]
+    fn exception_lists_beat_suffix_rules() {
+        let words = ["mouse", "mic"];
+        let index = idx(&words);
+        let l = Lemmatizer::new(&index);
+        assert_eq!(word(&l, "mice"), Some(0));
     }
 
     #[test]
