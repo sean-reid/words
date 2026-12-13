@@ -338,6 +338,26 @@ mod tests {
     }
 
     #[test]
+    fn unlinked_runs_follow_their_entry_when_entries_share_a_headword() {
+        let mut first = entry(&["dog"], "A pers. thing.");
+        first.unlinked = std::iter::once(2..6).collect();
+        let mut second = entry(&["dog"], "Is pers. bark.");
+        second.unlinked = std::iter::once(3..7).collect();
+        let entries = [
+            first,
+            second,
+            entry(&["pers"], "x"),
+            entry(&["thing"], "x"),
+            entry(&["bark"], "x"),
+        ];
+        let (g, _) = Graph::build(&entries, &[], &ENGLISH);
+        let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+        assert!(g.out(id("thing")).contains(&(id("dog") as u32)));
+        assert!(g.out(id("bark")).contains(&(id("dog") as u32)));
+        assert!(g.out(id("pers")).is_empty());
+    }
+
+    #[test]
     fn lowercases_a_capitalised_headword_without_a_lowercase_entry() {
         let (g, _) = Graph::build(
             &[entry(&["American"], "Of America."), entry(&["Bob"], "x")],

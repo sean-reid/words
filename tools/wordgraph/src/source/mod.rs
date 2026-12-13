@@ -25,6 +25,7 @@ pub struct Entry {
     pub text: String,
     pub senses: Vec<Sense>,
     pub hidden: Vec<Range<usize>>,
+    /// Byte ranges of `text`, sorted and disjoint.
     pub unlinked: Vec<Range<usize>>,
 }
 
