@@ -45,6 +45,10 @@ jobs:
             url: https://wordnetcode.princeton.edu/wn3.1.dict.tar.gz
             cached: true
             min_nodes: 1000
+          - id: shuowen
+            url: https://codeload.github.com/shuowenjiezi/shuowen/tar.gz/6553a350763ce4feca2c5d1cc2cad7e594dc2975
+            cached: true
+            min_nodes: 9000
           - id: wiktionary-en
             url: https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl
             cached: false
