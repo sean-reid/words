@@ -220,14 +220,24 @@ export function createLoader(base = "/data", fetcher: typeof fetch = fetch) {
                         ),
                         import("../data/defs"),
                       ]);
-                      return decodeDefs(buf, words.n);
+                      const decoded = decodeDefs(buf, words.n);
+                      if (decoded.first !== index * size) {
+                        throw new Error(
+                          `${shardFile(index)} starts at ${decoded.first}`,
+                        );
+                      }
+                      return decoded;
                     } catch {
                       shards.delete(`${id}/${index}`);
                       return null;
                     }
                   },
                 );
-                return shard ? shard.senses(node) : null;
+                try {
+                  return shard ? shard.senses(node) : null;
+                } catch {
+                  return null;
+                }
               }
             : undefined;
         return {

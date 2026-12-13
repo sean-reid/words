@@ -301,4 +301,32 @@ describe("the loader and definition shards", () => {
       await bucket.close();
     }
   });
+
+  it.skipIf(!out)(
+    "treats a shard in the wrong place as a failed load",
+    async () => {
+      const bucket = await serve(laidOut(out!));
+      try {
+        const meta = await (
+          await fetch(`${bucket.base}/${VERSION}/webster-1913/meta.json`)
+        ).json();
+        const n = meta.nodes as number;
+        meta.defs_shard = 4;
+        for (let i = 0; i < Math.ceil(n / 4); i++) {
+          meta.files.push({ file: `defs/00${i}.bin`, bytes: 0, gzip: 0 });
+        }
+        const fetcher = (async (url: string) => {
+          if (url.endsWith("/meta.json")) return Response.json(meta);
+          if (!/defs\/00\d\.bin$/.test(url)) return fetch(url);
+          return new Response(file(n, 0, 4, [0, 0, 0, 0, 0]));
+        }) as typeof fetch;
+        const data = await createLoader(bucket.base, fetcher).dataset(
+          "webster-1913",
+        );
+        expect(await data.definitions!(n - 1)).toBeNull();
+      } finally {
+        await bucket.close();
+      }
+    },
+  );
 });

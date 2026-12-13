@@ -120,14 +120,15 @@ export function renderWord(el: HTMLElement, ctx: WordContext): void {
     column("Helps define", keep(nb.helps), data),
   );
 
-  void data.definitions?.(id).then((senses) => {
-    try {
+  void data
+    .definitions?.(id)
+    .then((senses) => {
       const block = senses && definitionList(senses, dict, words);
       if (block && h1.isConnected) h1.after(block);
-    } catch {
+    })
+    .catch(() => {
       /* a bad shard leaves the page without a definition */
-    }
-  });
+    });
 
   void data.structure?.().then((s) => {
     try {
