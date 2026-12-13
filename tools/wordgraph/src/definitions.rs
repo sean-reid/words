@@ -52,7 +52,7 @@ fn tidy(text: &str, hidden: &[Range<usize>]) -> (String, Vec<u32>) {
 
 /// The senses of one node. `senses` are ranges of `text` in order, `hidden` the runs of text left
 /// out of the display, and `hits` the links found in the whole text in order; a hit goes to the
-/// sense that holds it. A label sense is joined to the sense after it.
+/// sense that holds it. Label senses are joined, comma-separated, in front of the sense after them.
 pub fn senses(
     text: &str,
     senses: &[Sense],
@@ -98,7 +98,18 @@ pub fn senses(
             links,
         };
         if s.label {
-            label = Some(sense);
+            label = Some(match label.take() {
+                Some(mut first) => {
+                    let lead = first.text.len() as u32 + 2;
+                    first.text = format!("{}, {}", first.text, sense.text);
+                    first.links.extend(sense.links.into_iter().map(|mut l| {
+                        l.start += lead;
+                        l
+                    }));
+                    first
+                }
+                None => sense,
+            });
             continue;
         }
         if let Some(l) = label.take() {
@@ -216,6 +227,40 @@ mod tests {
         assert_eq!(
             got[0].links.iter().map(at).collect::<Vec<_>>(),
             ["Athletics", "run"]
+        );
+    }
+
+    #[test]
+    fn consecutive_labels_join_in_front_of_the_next_sense() {
+        let text = "Athletics\nZool.\nTo run fast.";
+        let label = |range| Sense {
+            range,
+            label: true,
+            ..Sense::default()
+        };
+        let ranges = [label(0..9), label(10..15), sense(16..text.len())];
+        let hits = [(0, 9, 1), (10, 15, 2), (19, 22, 3)];
+        let got = senses(text, &ranges, &[], &hits);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].text, "Athletics, Zool.: To run fast.");
+        let at = |l: &Link| &got[0].text[l.start as usize..(l.start + l.len) as usize];
+        assert_eq!(
+            got[0].links.iter().map(at).collect::<Vec<_>>(),
+            ["Athletics", "Zool.", "run"]
+        );
+    }
+
+    #[test]
+    fn a_hidden_run_inside_multibyte_text_keeps_the_links_beside_it() {
+        let text = "дом a окно";
+        let hidden = 7..8;
+        let hits = [(0, 6, 1), (7, 8, 2), (9, 17, 3)];
+        let got = senses(text, &[sense(0..text.len())], &[hidden], &hits);
+        assert_eq!(got[0].text, "дом окно");
+        let at = |l: &Link| &got[0].text[l.start as usize..(l.start + l.len) as usize];
+        assert_eq!(
+            got[0].links.iter().map(at).collect::<Vec<_>>(),
+            ["дом", "окно"]
         );
     }
 }
