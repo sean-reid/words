@@ -222,10 +222,17 @@ fn is_label(inner: &str) -> bool {
             .all(|w| w.chars().next().is_some_and(char::is_uppercase))
 }
 
-/// Whether a parenthesised group is the letter or digit that numbers a sub-sense, as in "(a)".
-fn is_sub_sense_letter(inner: &str) -> bool {
+/// Whether a parenthesised group after `before` is the lowercase letter that opens a sub-sense, as
+/// in "(a)": it follows the start of the text, a sense mark, a colon, a semicolon or a full stop.
+fn is_sub_sense_letter(before: &str, inner: &str) -> bool {
     let mut chars = inner.chars();
-    chars.next().is_some_and(|c| c.is_ascii_alphanumeric()) && chars.next().is_none()
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.next().is_none()
+        && before
+            .trim_end()
+            .chars()
+            .last()
+            .is_none_or(|c| matches!(c, MARK | LETTER | ':' | ';' | '.'))
 }
 
 /// Drops etymologies, usage labels, quotations, and the "Defn:" marker.
@@ -259,7 +266,7 @@ fn clean(s: &str) -> String {
         let inner = text[a + 1..b].to_string();
         let keep = if is_label(&inner.replace(MARK, "")) {
             " ".to_string()
-        } else if is_sub_sense_letter(&inner) {
+        } else if is_sub_sense_letter(&text[..a], &inner) {
             format!(" {LETTER}{inner}{LETTER} ")
         } else {
             format!(" {inner} ")
@@ -271,6 +278,16 @@ fn clean(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn plurals_and_numbers_in_parentheses_stay_whole() {
+        let e = parse_text("WORD\nWord, n.\n\nDefn: Thing(s) of (1) kind, or a (b) one.\n");
+        assert!(e[0].hidden.is_empty());
+        assert!(e[0].text.contains("Thing s"));
+        let e = parse_text("WORD\nWord, n.\n\n2. Of action: (a) To go.\n");
+        assert_eq!(e[0].hidden.len(), 1);
+        assert_eq!(&e[0].text[e[0].hidden[0].clone()], "a");
+    }
+
     use super::*;
 
     const SAMPLE: &str = "*** START OF THE BOOK ***\nABACK\nA*back\", adv. Etym: [Pref. a- + back.]\n\n1. Toward the back or rear; backward. \"Therewith aback she started.\" Chaucer.\n\n2. Behind; in the rear.\n -- Taken aback, surprised.\n\nCOLOR; COLOUR\nCol\"or, n. Etym: [OF. color.]\n\nDefn: A property of light. [Obs.]\n\nNote: Not a definition.\n*** END OF THE BOOK ***\n";
