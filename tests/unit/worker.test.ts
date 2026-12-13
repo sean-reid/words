@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Miniflare } from "miniflare";
 import worker, { type Env } from "../../worker/index";
 
@@ -6,6 +6,7 @@ const version = "2026-12-12.1";
 const graph = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
 
 let mf: Miniflare;
+let originalCaches: PropertyDescriptor | undefined;
 let env: Env;
 const pending: Promise<unknown>[] = [];
 const ctx = {
@@ -42,6 +43,7 @@ beforeAll(async () => {
     DATA: (await mf.getR2Bucket("DATA")) as unknown as R2Bucket,
     ASSETS: { fetch: async () => new Response("asset") } as unknown as Fetcher,
   };
+  originalCaches = Object.getOwnPropertyDescriptor(globalThis, "caches");
   Object.defineProperty(globalThis, "caches", {
     value: await mf.getCaches(),
     configurable: true,
@@ -58,6 +60,9 @@ beforeAll(async () => {
 afterAll(async () => {
   await Promise.allSettled(pending);
   await mf.dispose();
+  if (originalCaches)
+    Object.defineProperty(globalThis, "caches", originalCaches);
+  else Reflect.deleteProperty(globalThis, "caches");
 });
 
 describe("worker", () => {
@@ -192,6 +197,53 @@ describe("/data", () => {
     expect(res.headers.get("content-range")).toBe("bytes 7-9/10");
   });
 
+  it.each(["bytes=0-", "bytes=0-100", "bytes=-100"])(
+    "answers whole-object %s with 206",
+    async (range) => {
+      const res = await call(path, { headers: { range } });
+      expect(res.status).toBe(206);
+      expect(res.headers.get("content-range")).toBe("bytes 0-9/10");
+      expect(await bytes(res)).toEqual(graph);
+    },
+  );
+
+  it.each(["bytes=5-2", "items=0-1", "bytes=0-1,3-4", "bytes=-"])(
+    "ignores malformed %s and serves 200",
+    async (range) => {
+      const res = await call(path, { headers: { range } });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-range")).toBeNull();
+      expect(await bytes(res)).toEqual(graph);
+    },
+  );
+
+  it("answers If-Unmodified-Since equal to Last-Modified with 200", async () => {
+    const lastModified = (await call(path)).headers.get("last-modified")!;
+    const res = await call(path, {
+      headers: { "if-unmodified-since": lastModified },
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("answers If-Modified-Since equal to Last-Modified with 304", async () => {
+    const lastModified = (await call(path)).headers.get("last-modified")!;
+    const res = await call(path, {
+      headers: { "if-modified-since": lastModified },
+    });
+    expect(res.status).toBe(304);
+  });
+
+  it("answers If-None-Match with a passing If-Unmodified-Since as 304", async () => {
+    const first = await call(path);
+    const res = await call(path, {
+      headers: {
+        "if-none-match": first.headers.get("etag")!,
+        "if-unmodified-since": first.headers.get("last-modified")!,
+      },
+    });
+    expect(res.status).toBe(304);
+  });
+
   it.each(["bytes=100-200", "bytes=10-", "bytes=-0"])(
     "answers unsatisfiable %s with 416",
     async (range) => {
@@ -288,5 +340,31 @@ describe("/data through the cache", () => {
   it("still answers If-None-Match with 304 after a warm GET", async () => {
     const res = await call(path, { headers: { "if-none-match": etag } });
     expect(res.status).toBe(304);
+  });
+
+  it("keys the cache on the decoded key and ignores the query", async () => {
+    const spaced = `${version}/d/a b.bin`;
+    await env.DATA.put(spaced, graph);
+    await (await call(`/data/${version}/d/a%20b.bin`)).arrayBuffer();
+    await settle();
+    await env.DATA.delete(spaced);
+    const res = await call(`/data/${version}/d/a b.bin?x=1`);
+    expect(res.status).toBe(200);
+    expect(await bytes(res)).toEqual(graph);
+  });
+
+  it("never touches the cache for a rejected path", async () => {
+    const match = vi.spyOn(caches.default, "match");
+    const put = vi.spyOn(caches.default, "put");
+    try {
+      const res = await call(`/data/${version}%2F%2e%2e%2Flatest.json`);
+      expect(res.status).toBe(404);
+      await settle();
+      expect(match).not.toHaveBeenCalled();
+      expect(put).not.toHaveBeenCalled();
+    } finally {
+      match.mockRestore();
+      put.mockRestore();
+    }
   });
 });

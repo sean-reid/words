@@ -42,32 +42,24 @@ function contentType(obj: R2Object, key: string): string {
   return TYPES[ext] ?? "application/octet-stream";
 }
 
-function rangeInfo(
-  obj: R2ObjectBody,
-  requested: boolean,
-): { length: number; header: string } | null {
-  const r = obj.range;
-  if (!requested || !r) return null;
-  let start: number;
-  let length: number;
-  if ("suffix" in r) {
-    length = Math.min(r.suffix, obj.size);
-    start = obj.size - length;
-  } else {
-    start = r.offset ?? 0;
-    length = r.length ?? obj.size - start;
-  }
-  if (start === 0 && length === obj.size) return null;
-  return { length, header: `bytes ${start}-${start + length - 1}/${obj.size}` };
-}
+type ByteRange = { offset: number; length: number };
 
-function unsatisfiable(header: string, size: number): boolean {
+function parseRange(
+  header: string,
+  size: number,
+): ByteRange | "ignore" | "unsatisfiable" {
   const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
-  if (!m || (m[1] === "" && m[2] === "")) return false;
-  if (m[1] === "") return Number(m[2]) === 0 || size === 0;
+  if (!m || (m[1] === "" && m[2] === "")) return "ignore";
+  if (m[1] === "") {
+    const n = Number(m[2]);
+    if (n === 0 || size === 0) return "unsatisfiable";
+    return { offset: Math.max(size - n, 0), length: Math.min(n, size) };
+  }
   const start = Number(m[1]);
-  if (m[2] !== "" && Number(m[2]) < start) return false;
-  return start >= size;
+  if (m[2] !== "" && Number(m[2]) < start) return "ignore";
+  if (start >= size) return "unsatisfiable";
+  const end = m[2] === "" ? size - 1 : Math.min(Number(m[2]), size - 1);
+  return { offset: start, length: end - start + 1 };
 }
 
 const rangeNotSatisfiable = (size: number) =>
@@ -76,15 +68,24 @@ const rangeNotSatisfiable = (size: number) =>
     headers: { "content-range": `bytes */${size}` },
   });
 
-function preconditionStatus(h: Headers, obj: R2Object): 304 | 412 {
+const etags = (value: string) =>
+  value.split(",").map((t) => t.trim().replace(/^W\//, ""));
+
+function preconditionStatus(h: Headers, obj: R2Object): 200 | 304 | 412 {
+  const uploaded = Math.floor(obj.uploaded.getTime() / 1000) * 1000;
+  const date = (name: string) => Date.parse(h.get(name) ?? "");
   const ifMatch = h.get("if-match");
   if (ifMatch !== null && ifMatch.trim() !== "*") {
-    const tags = ifMatch.split(",").map((t) => t.trim().replace(/^W\//, ""));
-    if (!tags.includes(obj.httpEtag)) return 412;
+    if (!etags(ifMatch).includes(obj.httpEtag)) return 412;
   }
-  const since = Date.parse(h.get("if-unmodified-since") ?? "");
-  if (!Number.isNaN(since) && obj.uploaded.getTime() > since) return 412;
-  return 304;
+  const unmodifiedSince = date("if-unmodified-since");
+  if (ifMatch === null && uploaded > unmodifiedSince) return 412;
+  const ifNoneMatch = h.get("if-none-match");
+  if (ifNoneMatch !== null) {
+    const tags = etags(ifNoneMatch);
+    return tags.includes("*") || tags.includes(obj.httpEtag) ? 304 : 200;
+  }
+  return uploaded <= date("if-modified-since") ? 304 : 200;
 }
 
 export async function handleData(
@@ -118,35 +119,33 @@ export async function handleData(
     if (cached) return cached;
   }
 
+  let range: ByteRange | undefined;
   if (rangeHeader !== null) {
     const head = await env.DATA.head(key);
     if (!head) return notFound();
-    if (unsatisfiable(rangeHeader, head.size)) {
-      return rangeNotSatisfiable(head.size);
-    }
+    const parsed = parseRange(rangeHeader, head.size);
+    if (parsed === "unsatisfiable") return rangeNotSatisfiable(head.size);
+    if (parsed !== "ignore") range = parsed;
   }
 
-  let obj: R2Object | R2ObjectBody | null;
-  try {
-    obj = await env.DATA.get(key, { onlyIf: h, range: h });
-  } catch (err) {
-    if (rangeHeader === null) throw err;
-    const head = await env.DATA.head(key);
-    return head ? rangeNotSatisfiable(head.size) : notFound();
-  }
+  let obj = await env.DATA.get(key, { onlyIf: h, range });
   if (!obj) return notFound();
 
   if (!("body" in obj)) {
     const status = preconditionStatus(h, obj);
     if (status === 412) return new Response(null, { status });
-    return new Response(null, {
-      status,
-      headers: {
-        etag: obj.httpEtag,
-        "cache-control": cacheControl(key),
-        "last-modified": obj.uploaded.toUTCString(),
-      },
-    });
+    if (status === 304) {
+      return new Response(null, {
+        status,
+        headers: {
+          etag: obj.httpEtag,
+          "cache-control": cacheControl(key),
+          "last-modified": obj.uploaded.toUTCString(),
+        },
+      });
+    }
+    obj = await env.DATA.get(key, { range });
+    if (!obj || !("body" in obj)) return notFound();
   }
 
   const headers = new Headers({
@@ -156,8 +155,10 @@ export async function handleData(
     "content-type": contentType(obj, key),
     "last-modified": obj.uploaded.toUTCString(),
   });
-  const range = rangeInfo(obj, rangeHeader !== null);
-  if (range) headers.set("content-range", range.header);
+  if (range) {
+    const last = range.offset + range.length - 1;
+    headers.set("content-range", `bytes ${range.offset}-${last}/${obj.size}`);
+  }
   headers.set("content-length", String(range ? range.length : obj.size));
 
   if (request.method === "HEAD") {
