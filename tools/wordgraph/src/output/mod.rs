@@ -1,6 +1,10 @@
 mod format;
+mod structure;
 mod summary;
 mod thumb;
+
+pub use format::Ref;
+pub use structure::{Named, resolve as resolve_structure, shuowen_refs};
 
 use crate::graph::{BuildReport, Graph};
 use crate::source::Info;
@@ -56,8 +60,15 @@ fn rank_order(pagerank: &[f64]) -> Vec<u32> {
     order
 }
 
-/// `g` must have its ids in byte-wise word order.
-pub fn run(g: &Graph, report: &BuildReport, info: &Info, outdir: &str) -> anyhow::Result<()> {
+/// `g` must have its ids in byte-wise word order. `structure` holds one reference list per node, for
+/// sources that have one.
+pub fn run(
+    g: &Graph,
+    report: &BuildReport,
+    info: &Info,
+    outdir: &str,
+    structure: Option<&[Vec<Ref>]>,
+) -> anyhow::Result<()> {
     let n = g.n();
     let a = summary::analyse(g, report, info.lang);
     let backbone = timed("backbone", || {
@@ -92,6 +103,14 @@ pub fn run(g: &Graph, report: &BuildReport, info: &Info, outdir: &str) -> anyhow
         dot_width(n),
     );
     write(outdir, "thumb.svg", svg.as_bytes(), &mut files)?;
+    if let Some(refs) = structure {
+        write(
+            outdir,
+            "structure.bin",
+            &format::structure(refs),
+            &mut files,
+        )?;
+    }
 
     let mut meta = serde_json::Map::new();
     meta.insert("format".into(), json!(1));

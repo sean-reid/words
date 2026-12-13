@@ -127,7 +127,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/out"
-          jq -e --arg id "${{ matrix.id }}" --argjson min ${{ matrix.min_nodes }} '.format == 1 and .id == $id and .nodes >= $min and .edges > .nodes and ([.files[].file] | sort) == ["graph.bin", "layout.bin", "metrics.bin", "thumb.svg", "words.bin"]' meta.json
+          jq -e --arg id "${{ matrix.id }}" --argjson min ${{ matrix.min_nodes }} '["graph.bin", "layout.bin", "metrics.bin", "thumb.svg", "words.bin"] as $base | ([.files[].file] | sort) as $got | .format == 1 and .id == $id and .nodes >= $min and .edges > .nodes and ($got == (if $id == "shuowen" then $base + ["structure.bin"] | sort else $base end))' meta.json
           ls -l
       - name: publish
         env:

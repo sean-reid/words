@@ -1,10 +1,11 @@
-import type { Graph, Metrics, Words } from "../data/format";
+import type { Graph, Metrics, Structure, Words } from "../data/format";
 
 export interface Dataset {
   dict: string;
   words: Words;
   graph: Graph;
   metrics: Metrics;
+  structure?: () => Promise<Structure | null>;
 }
 
 const segment = (s: string): string =>

@@ -24,12 +24,17 @@ fn main() -> anyhow::Result<()> {
     };
     let t = Instant::now();
     let input = Path::new(input);
+    let mut structure: Option<Vec<Vec<(u8, output::Named)>>> = None;
     let (entries, forms) = match info.id {
         "webster-1913" => (source::webster::parse(input)?, Vec::new()),
         "wordnet" => (source::wordnet::parse(input)?, Vec::new()),
         "wiktionary-en" => source::wiktionary::parse(input)?,
         "toki-pona" => (source::toki_pona::parse(input)?, Vec::new()),
-        "shuowen" => (source::shuowen::parse(input)?.entries, Vec::new()),
+        "shuowen" => {
+            let s = source::shuowen::parse(input)?;
+            structure = Some(output::shuowen_refs(&s));
+            (s.entries, Vec::new())
+        }
         other => bail!("no parser for {other}"),
     };
     eprintln!("parse: {} entries in {:.1?}", entries.len(), t.elapsed());
@@ -54,5 +59,6 @@ fn main() -> anyhow::Result<()> {
         bail!("only {} usable headwords in {}", g.n(), input.display());
     }
     std::fs::create_dir_all(outdir)?;
-    output::run(&g, &report, info, outdir)
+    let structure = structure.map(|refs| output::resolve_structure(&entries, &refs, &g.words));
+    output::run(&g, &report, info, outdir, structure.as_deref())
 }

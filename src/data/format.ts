@@ -255,3 +255,108 @@ export function decodeMetrics(buf: ArrayBuffer): Metrics {
     flags: bytes(3),
   };
 }
+
+export type StructureRole =
+  "component" | "phonetic" | "reading" | "form" | "variant";
+
+const ROLES: StructureRole[] = [
+  "component",
+  "phonetic",
+  "reading",
+  "form",
+  "variant",
+];
+
+export type StructureRef =
+  | { role: StructureRole; id: number }
+  | { role: StructureRole; ch: string }
+  | { role: StructureRole; text: string; note?: string };
+
+export interface Structure {
+  n: number;
+  refs(id: number): StructureRef[];
+}
+
+export function decodeStructure(buf: ArrayBuffer, nodes?: number): Structure {
+  const n = header(buf, "WGS1", 8);
+  if (nodes !== undefined && n !== nodes) {
+    throw new Error(`WGS1: ${n} nodes, expected ${nodes}`);
+  }
+  const bytes = new Uint8Array(buf);
+  if (n > bytes.length - 8) throw new Error("WGS1: more nodes than bytes");
+  const strict = new TextDecoder("utf-8", { fatal: true });
+  const offsets = new Uint32Array(n + 1);
+  let at = 8;
+  const varint = (): number => {
+    let x = 0;
+    for (let shift = 0; ; shift += 7) {
+      if (at >= bytes.length || shift > 28) {
+        throw new Error("WGS1: bad varint");
+      }
+      const b = bytes[at++]!;
+      x += (b & 0x7f) * 2 ** shift;
+      if (b < 0x80) return x;
+    }
+  };
+  const string = (len: number): string => {
+    if (at + len > bytes.length) {
+      throw new Error("WGS1: string overruns the file");
+    }
+    try {
+      return strict.decode(bytes.subarray(at, (at += len)));
+    } catch {
+      throw new Error("WGS1: string is not valid UTF-8");
+    }
+  };
+  for (let u = 0; u < n; u++) {
+    offsets[u] = at;
+    for (let k = varint(); k > 0; k--) {
+      const tag = varint();
+      if (tag > 0x7fffffff || tag >> 2 >= ROLES.length) {
+        throw new Error(`WGS1: unknown role ${Math.floor(tag / 4)}`);
+      }
+      const v = varint();
+      const kind = tag & 3;
+      if (kind === 0 && v >= n) {
+        throw new Error(`WGS1: node ${v} out of range`);
+      } else if (kind === 1) {
+        if (v > 0x10ffff || (v >= 0xd800 && v < 0xe000)) {
+          throw new Error(`WGS1: bad character ${v}`);
+        }
+      } else if (kind >= 2) {
+        string(v);
+        if (kind === 3) string(varint());
+      }
+    }
+  }
+  offsets[n] = at;
+  if (at !== bytes.length) throw new Error("WGS1: trailing bytes");
+
+  return {
+    n,
+    refs(id) {
+      if (!Number.isInteger(id) || id < 0 || id >= n) {
+        throw new RangeError(`word id ${id} out of range`);
+      }
+      at = offsets[id]!;
+      const out: StructureRef[] = [];
+      for (let k = varint(); k > 0; k--) {
+        const tag = varint();
+        const v = varint();
+        const role = ROLES[tag >> 2]!;
+        const kind = tag & 3;
+        if (kind === 0) out.push({ role, id: v });
+        else if (kind === 1) out.push({ role, ch: String.fromCodePoint(v) });
+        else {
+          const text = string(v);
+          out.push(
+            kind === 3
+              ? { role, text, note: string(varint()) }
+              : { role, text },
+          );
+        }
+      }
+      return out;
+    },
+  };
+}

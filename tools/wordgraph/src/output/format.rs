@@ -29,6 +29,16 @@
 //! clamped at 254) and flags (bit 0 kernel, 1 core, 2 grounding set, 3 function word,
 //! 4 self-loop).
 //!
+//! `structure.bin`, magic `WGS1`, written only for dictionaries that separate structural
+//! formulae from definitions (the file is listed in `meta.json` when present). After the
+//! header, for each node in id order a varint reference count, then per reference a varint
+//! tag, `role << 2 | kind`, then by kind: 0 a varint node id; 1 a varint Unicode code point,
+//! for a character that is not a headword; 2 a varint byte length and that many UTF-8 bytes,
+//! a phrase kept whole; 3 the same, then a second length and string, the title of the book the
+//! phrase quotes. Roles: 0 component (從X), 1 phonetic (X聲), 2 reading (讀若X), 3 form (象X
+//! the clause itself, not its characters), 4 variant (古文X). A reading is a code point when
+//! it is one character and a phrase otherwise.
+//!
 //! `meta.json`: format, source id, name, url and licence, the counts and summary
 //! statistics, `bands` (nodes per band) and `files`, each with its bytes, gzip size and
 //! sha256.
@@ -44,6 +54,21 @@ pub struct Metrics {
     pub depth: Vec<u8>,
     pub shortest_cycle: Vec<u8>,
     pub flags: Vec<u8>,
+}
+
+/// What a structural reference points at: a node, or a character that is not a headword.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Item {
+    Node(u32),
+    Literal(char),
+    /// A phrase kept whole, with the title of the book it quotes.
+    Text(String, Option<String>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ref {
+    pub role: u8,
+    pub to: Item,
 }
 
 pub fn varint(out: &mut Vec<u8>, mut x: u32) {
@@ -158,6 +183,35 @@ pub fn metrics(m: &Metrics) -> Vec<u8> {
     push_u32s(&mut out, m.scc.iter().copied());
     for bytes in [&m.band, &m.depth, &m.shortest_cycle, &m.flags] {
         out.extend_from_slice(bytes);
+    }
+    out
+}
+
+/// One list of references per node, in id order.
+pub fn structure(refs: &[Vec<Ref>]) -> Vec<u8> {
+    let mut out = header(b"WGS1", refs.len());
+    for list in refs {
+        varint(&mut out, list.len() as u32);
+        for r in list {
+            let tag = u32::from(r.role) << 2;
+            match &r.to {
+                Item::Node(id) => {
+                    varint(&mut out, tag);
+                    varint(&mut out, *id);
+                }
+                Item::Literal(c) => {
+                    varint(&mut out, tag | 1);
+                    varint(&mut out, *c as u32);
+                }
+                Item::Text(text, note) => {
+                    varint(&mut out, tag | if note.is_some() { 3 } else { 2 });
+                    for s in std::iter::once(text).chain(note) {
+                        varint(&mut out, s.len() as u32);
+                        out.extend_from_slice(s.as_bytes());
+                    }
+                }
+            }
+        }
     }
     out
 }
@@ -301,5 +355,102 @@ mod tests {
         assert_eq!(&b[8 + 16..], [0, 3, 0, 255, 2, 0, 3, 0]);
         let w = words(&["a".to_string(), "b".to_string()]);
         assert_eq!(u32_at(&w, 12) % 4, 0);
+    }
+
+    fn decode_structure(b: &[u8]) -> Vec<Vec<Ref>> {
+        assert_eq!(&b[..4], b"WGS1");
+        let n = u32_at(b, 4) as usize;
+        let mut at = 8;
+        let mut out = Vec::new();
+        for _ in 0..n {
+            let count = read_varint(b, &mut at);
+            let mut list = Vec::new();
+            for _ in 0..count {
+                let tag = read_varint(b, &mut at);
+                let v = read_varint(b, &mut at);
+                let string = |len: u32, at: &mut usize| {
+                    let s = String::from_utf8(b[*at..*at + len as usize].to_vec()).unwrap();
+                    *at += len as usize;
+                    s
+                };
+                let to = match tag & 3 {
+                    0 => Item::Node(v),
+                    1 => Item::Literal(char::from_u32(v).unwrap()),
+                    2 => Item::Text(string(v, &mut at), None),
+                    _ => {
+                        let text = string(v, &mut at);
+                        let len = read_varint(b, &mut at);
+                        Item::Text(text, Some(string(len, &mut at)))
+                    }
+                };
+                list.push(Ref {
+                    role: (tag >> 2) as u8,
+                    to,
+                });
+            }
+            out.push(list);
+        }
+        assert_eq!(at, b.len());
+        out
+    }
+
+    #[test]
+    fn structure_round_trips_nodes_and_literals() {
+        let r = |role, to| Ref { role, to };
+        let refs = vec![
+            vec![],
+            vec![r(0, Item::Node(0)), r(1, Item::Literal('\u{2f800}'))],
+            vec![r(4, Item::Node(300)), r(2, Item::Literal('工'))],
+            vec![
+                r(3, Item::Text("象人褢妊".into(), None)),
+                r(2, Item::Text("瓜瓞菶菶".into(), Some("詩".into()))),
+            ],
+            vec![],
+        ];
+        let b = structure(&refs);
+        assert_eq!(decode_structure(&b), refs);
+        assert_eq!(structure(&[vec![], vec![]]), b"WGS1\x02\0\0\0\0\0");
+        let text = structure(&[vec![r(3, Item::Text("象".into(), Some("a".into())))]]);
+        assert_eq!(&text[8..], [1, 15, 3, 0xe8, 0xb1, 0xa1, 1, b'a']);
+    }
+
+    #[test]
+    fn the_shuowen_fixture_round_trips_through_the_graph_ids() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/shuowen-mini.tar.gz");
+        let s = crate::source::shuowen::parse(&path).unwrap();
+        let (g, _) = Graph::build(&s.entries, &[], &crate::language::SHUOWEN);
+        let g = g.sorted();
+        let refs = crate::output::shuowen_refs(&s);
+        let resolved = crate::output::resolve_structure(&s.entries, &refs, &g.words);
+        let decoded = decode_structure(&structure(&resolved));
+        assert_eq!(decoded, resolved);
+        assert_eq!(decoded.len(), g.n());
+        let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+        let shown = |at: usize| -> Vec<(u8, String)> {
+            decoded[at]
+                .iter()
+                .map(|r| match &r.to {
+                    Item::Node(n) => (r.role, g.words[*n as usize].clone()),
+                    Item::Literal(c) => (r.role, format!("literal {c}")),
+                    Item::Text(t, n) => (r.role, format!("text {t} {n:?}")),
+                })
+                .collect()
+        };
+        assert!(shown(id("玤")).contains(&(2, "text 瓜瓞菶菶 Some(\"詩\")".to_string())));
+        assert!(
+            shown(id("包"))
+                .iter()
+                .any(|(r, t)| *r == 3 && t.starts_with("text 象"))
+        );
+        let got = shown(id("祏"));
+        assert!(got.contains(&(0, "literal 示".to_string())), "{got:?}");
+        assert!(got.contains(&(1, "literal 石".to_string())), "{got:?}");
+        assert!(
+            decoded
+                .iter()
+                .flatten()
+                .any(|r| matches!(r.to, Item::Node(_)))
+        );
     }
 }

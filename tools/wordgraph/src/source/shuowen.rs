@@ -3,7 +3,7 @@ mod tarball;
 
 use super::Entry;
 use anyhow::{Context, Result, bail};
-use clause::Reference;
+use clause::{Reference, Text};
 use flate2::read::GzDecoder;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -14,6 +14,8 @@ pub struct Shuowen {
     pub entries: Vec<Entry>,
     /// For each entry, the characters its formulae name, kept out of the definition text.
     pub structure: Vec<Vec<Reference>>,
+    /// For each entry, the formulae kept as phrases.
+    pub texts: Vec<Vec<Text>>,
 }
 
 #[derive(Deserialize)]
@@ -73,6 +75,7 @@ fn build(mut chars: Vec<Character>) -> Shuowen {
     let mut out = Shuowen {
         entries: Vec::new(),
         structure: Vec::new(),
+        texts: Vec::new(),
     };
     for c in chars {
         let split = clause::split(&c.explanation);
@@ -84,6 +87,7 @@ fn build(mut chars: Vec<Character>) -> Shuowen {
             }
         }
         out.structure.push(split.refs);
+        out.texts.push(split.texts);
         out.entries.push(Entry {
             headwords,
             text: split.gloss,
@@ -92,7 +96,7 @@ fn build(mut chars: Vec<Character>) -> Shuowen {
     out
 }
 
-/// Node count and the distinct edges a gloss-only graph has against one that also followed the formulae.
+/// Node count and the distinct edges a gloss-only graph has against one that also followed the characters named in formulae; phrases kept as text add none.
 struct Counts {
     heads: usize,
     variants: usize,
@@ -150,7 +154,7 @@ fn report(out: &Shuowen, malformed: usize) {
         c.variants,
     );
     eprintln!(
-        "shuowen: {} edges from glosses, {} with structural references",
+        "shuowen: {} edges from glosses, {} with the characters the formulae name (phrases are not counted)",
         c.gloss_edges, c.all_edges
     );
 }
