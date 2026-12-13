@@ -24,14 +24,14 @@ pub type Definitions = Vec<Vec<DefSense>>;
 /// A token of a node's text that resolved to another node: byte range of the text, target.
 pub type Hit = (usize, usize, u32);
 
-/// `text` with whitespace runs collapsed to one space and the ends trimmed, and for each byte offset
-/// of `text` (and its end) the offset in the result.
-fn tidy(text: &str) -> (String, Vec<u32>) {
+/// `text` with whitespace runs and the `hidden` byte ranges collapsed to one space and the ends
+/// trimmed, and for each byte offset of `text` (and its end) the offset in the result.
+fn tidy(text: &str, hidden: &[Range<usize>]) -> (String, Vec<u32>) {
     let mut out = String::with_capacity(text.len());
     let mut map = Vec::with_capacity(text.len() + 1);
     let mut gap = false;
     for (i, c) in text.char_indices() {
-        if c.is_whitespace() {
+        if c.is_whitespace() || hidden.iter().any(|r| r.contains(&i)) {
             gap = !out.is_empty();
         } else {
             if gap {
@@ -50,14 +50,26 @@ fn tidy(text: &str) -> (String, Vec<u32>) {
     (out, map)
 }
 
-/// The senses of one node. `senses` are ranges of `text` in order, and `hits` the links found in the
-/// whole text in order; a hit goes to the sense that holds it.
-pub fn senses(text: &str, senses: &[Sense], hits: &[Hit]) -> Vec<DefSense> {
+/// The senses of one node. `senses` are ranges of `text` in order, `hidden` the runs of text left
+/// out of the display, and `hits` the links found in the whole text in order; a hit goes to the
+/// sense that holds it. A label sense is joined to the sense after it.
+pub fn senses(
+    text: &str,
+    senses: &[Sense],
+    hidden: &[Range<usize>],
+    hits: &[Hit],
+) -> Vec<DefSense> {
     let mut next = 0;
-    let mut out = Vec::new();
+    let mut out: Vec<DefSense> = Vec::new();
+    let mut label: Option<DefSense> = None;
     for s in senses {
         let Range { start, end } = s.range;
-        let (shown, map) = tidy(&text[start..end]);
+        let local: Vec<Range<usize>> = hidden
+            .iter()
+            .filter(|r| r.start >= start && r.end <= end)
+            .map(|r| r.start - start..r.end - start)
+            .collect();
+        let (shown, map) = tidy(&text[start..end], &local);
         if shown.is_empty() {
             continue;
         }
@@ -66,7 +78,11 @@ pub fn senses(text: &str, senses: &[Sense], hits: &[Hit]) -> Vec<DefSense> {
         }
         let mut links = Vec::new();
         for &(from, to, node) in hits[next..].iter().take_while(|h| h.0 < end) {
-            if to > end {
+            if to > end
+                || local
+                    .iter()
+                    .any(|r| from - start < r.end && r.start < to - start)
+            {
                 continue;
             }
             let (a, b) = (map[from - start], map[to - start]);
@@ -76,12 +92,26 @@ pub fn senses(text: &str, senses: &[Sense], hits: &[Hit]) -> Vec<DefSense> {
                 node,
             });
         }
-        out.push(DefSense {
+        let mut sense = DefSense {
             pos: s.pos.clone(),
             text: shown,
             links,
-        });
+        };
+        if s.label {
+            label = Some(sense);
+            continue;
+        }
+        if let Some(l) = label.take() {
+            let lead = l.text.len() as u32 + 2;
+            sense.text = format!("{}: {}", l.text, sense.text);
+            for link in &mut sense.links {
+                link.start += lead;
+            }
+            sense.links.splice(0..0, l.links);
+        }
+        out.push(sense);
     }
+    out.extend(label);
     out
 }
 
@@ -90,13 +120,16 @@ mod tests {
     use super::*;
 
     fn sense(range: Range<usize>) -> Sense {
-        Sense { pos: None, range }
+        Sense {
+            range,
+            ..Sense::default()
+        }
     }
 
     #[test]
     fn collapses_whitespace_and_keeps_offsets_on_the_same_characters() {
         let text = "  A   dog\n barks  ";
-        let (shown, map) = tidy(text);
+        let (shown, map) = tidy(text, &[]);
         assert_eq!(shown, "A dog barks");
         for word in ["A", "dog", "barks"] {
             let i = text.find(word).unwrap();
@@ -109,7 +142,7 @@ mod tests {
     fn offsets_count_bytes_of_multibyte_text() {
         let text = "из  дома";
         let hit = (text.find("дома").unwrap(), text.len(), 7);
-        let got = senses(text, &[sense(0..text.len())], &[hit]);
+        let got = senses(text, &[sense(0..text.len())], &[], &[hit]);
         let l = &got[0].links[0];
         assert_eq!(
             &got[0].text[l.start as usize..(l.start + l.len) as usize],
@@ -122,7 +155,7 @@ mod tests {
         let text = "one two\n\nthree four\n";
         let ranges = [sense(0..7), sense(7..9), sense(9..19)];
         let hits = [(0, 3, 1), (4, 7, 2), (9, 14, 3), (15, 19, 4)];
-        let got = senses(text, &ranges, &hits);
+        let got = senses(text, &ranges, &[], &hits);
         assert_eq!(got.len(), 2);
         assert_eq!(got[0].text, "one two");
         assert_eq!(got[0].links.len(), 2);
@@ -141,6 +174,42 @@ mod tests {
                     node: 4
                 }
             ]
+        );
+    }
+
+    #[test]
+    fn hidden_markers_leave_no_gap_and_no_link() {
+        let text = "To act: a To go swiftly.";
+        let hits = [(8, 9, 9), (13, 15, 4)];
+        let got = senses(text, &[sense(0..text.len())], &[8..9], &hits);
+        assert_eq!(got[0].text, "To act: To go swiftly.");
+        assert_eq!(got[0].links.len(), 1);
+        let l = &got[0].links[0];
+        assert_eq!(
+            &got[0].text[l.start as usize..(l.start + l.len) as usize],
+            "go"
+        );
+    }
+
+    #[test]
+    fn a_label_sense_leads_the_sense_after_it() {
+        let text = "Athletics\nTo run fast.";
+        let ranges = [
+            Sense {
+                range: 0..9,
+                label: true,
+                ..Sense::default()
+            },
+            sense(10..text.len()),
+        ];
+        let hits = [(0, 9, 1), (13, 16, 2)];
+        let got = senses(text, &ranges, &[], &hits);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].text, "Athletics: To run fast.");
+        let at = |l: &Link| &got[0].text[l.start as usize..(l.start + l.len) as usize];
+        assert_eq!(
+            got[0].links.iter().map(at).collect::<Vec<_>>(),
+            ["Athletics", "run"]
         );
     }
 }

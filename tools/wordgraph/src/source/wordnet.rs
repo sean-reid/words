@@ -36,6 +36,7 @@ pub fn parse(input: &Path) -> Result<Vec<Entry>> {
                 senses.push(Sense {
                     pos: Some(long_pos(pos).to_string()),
                     range: text.len()..text.len() + gloss.len(),
+                    ..Sense::default()
                 });
                 text.push_str(&gloss);
             }
@@ -43,6 +44,7 @@ pub fn parse(input: &Path) -> Result<Vec<Entry>> {
                 headwords: vec![lemma],
                 text,
                 senses,
+                hidden: Vec::new(),
             }
         })
         .collect())

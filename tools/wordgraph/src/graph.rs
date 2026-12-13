@@ -128,6 +128,7 @@ impl Graph {
         let mut words: Vec<String> = Vec::new();
         let mut texts: Vec<String> = Vec::new();
         let mut parts: Vec<Vec<Sense>> = Vec::new();
+        let mut hidden: Vec<Vec<std::ops::Range<usize>>> = Vec::new();
         let mut skipped = 0;
         for e in entries {
             let usable: Vec<String> = e
@@ -144,6 +145,7 @@ impl Graph {
                 words.push(primary.clone());
                 texts.push(String::new());
                 parts.push(Vec::new());
+                hidden.push(Vec::new());
                 (words.len() - 1) as u32
             });
             for v in &usable[1..] {
@@ -154,7 +156,9 @@ impl Graph {
             parts[id as usize].extend(e.senses.iter().map(|s| Sense {
                 pos: s.pos.clone(),
                 range: base + s.range.start..base + s.range.end,
+                label: s.label,
             }));
+            hidden[id as usize].extend(e.hidden.iter().map(|r| base + r.start..base + r.end));
             t.push_str(&e.text);
             t.push('\n');
         }
@@ -192,7 +196,7 @@ impl Graph {
                     None => *unresolved.entry(tok.word.to_lowercase()).or_default() += 1,
                 }
             }
-            definitions.push(definitions::senses(text, &parts[v], &hits));
+            definitions.push(definitions::senses(text, &parts[v], &hidden[v], &hits));
         }
         let capitalised: Vec<usize> = (0..words.len())
             .filter(|&u| words[u].chars().any(char::is_uppercase))

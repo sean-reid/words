@@ -57,7 +57,12 @@ fn shard(n: usize, first: usize, nodes: &[Vec<crate::definitions::DefSense>]) ->
             varint(&mut out, s.links.len() as u32);
             let mut at = 0;
             for l in &s.links {
-                varint(&mut out, l.start - at);
+                varint(
+                    &mut out,
+                    l.start
+                        .checked_sub(at)
+                        .expect("links are ordered and disjoint"),
+                );
                 varint(&mut out, l.len);
                 varint(&mut out, l.node);
                 at = l.start + l.len;
@@ -179,6 +184,13 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "links are ordered and disjoint")]
+    fn overlapping_links_fail_loudly_instead_of_wrapping() {
+        let defs: Definitions = vec![vec![one("abcdef", &[(0, 4, 0), (2, 2, 0)], None)]];
+        shards(&defs, 1);
+    }
+
+    #[test]
     fn shard_size_follows_the_average_node() {
         let node = |bytes: usize| vec![one(&"x".repeat(bytes), &[], None)];
         let small: Definitions = (0..5000).map(|_| node(100)).collect();
@@ -191,8 +203,14 @@ mod tests {
     }
 
     /// Every linked node of a word is one of its in-neighbours that is not a function word, and every
-    /// such in-neighbour is linked at least once.
-    fn assert_links_are_the_edges(entries: &[Entry], forms: &Forms, lang: &Language) -> usize {
+    /// such in-neighbour is linked at least once. With `letters_hidden`, single-letter words are not
+    /// required: Webster's sub-sense letters (a), (b) are left out of the display.
+    fn assert_links_are_the_edges(
+        entries: &[Entry],
+        forms: &Forms,
+        lang: &Language,
+        letters_hidden: bool,
+    ) -> usize {
         let (g, _, defs) = Graph::build_with_definitions(entries, forms, lang);
         let (g, defs) = g.sorted_with(defs);
         let stop = lang.flags(&g.words);
@@ -202,16 +220,23 @@ mod tests {
                 .iter()
                 .flat_map(|s| &s.links)
                 .map(|l| l.node)
+                .filter(|&u| !(letters_hidden && g.words[u as usize].len() == 1))
                 .collect();
             let want: BTreeSet<u32> = g
                 .inn(v)
                 .iter()
                 .copied()
-                .filter(|&u| !stop[u as usize])
+                .filter(|&u| {
+                    let w = &g.words[u as usize];
+                    !stop[u as usize] && !(letters_hidden && w.len() == 1)
+                })
                 .collect();
             assert_eq!(got, want, "{}", g.words[v]);
             for s in &defs[v] {
+                let mut prev_end = 0;
                 for l in &s.links {
+                    assert!(l.start >= prev_end, "{}", g.words[v]);
+                    prev_end = l.start + l.len;
                     let from = l.start as usize;
                     assert!(s.text.is_char_boundary(from));
                     assert!(s.text.is_char_boundary(from + l.len as usize));
@@ -232,23 +257,23 @@ mod tests {
     fn links_match_the_graph_edges_in_every_fixture() {
         let none = Vec::new();
         let webster = crate::source::webster::parse(&fixture("webster-mini.txt")).unwrap();
-        assert!(assert_links_are_the_edges(&webster, &none, &ENGLISH) > 0);
+        assert!(assert_links_are_the_edges(&webster, &none, &ENGLISH, true) > 0);
         let wordnet = crate::source::wordnet::parse(&fixture("wordnet")).unwrap();
-        assert!(assert_links_are_the_edges(&wordnet, &none, &ENGLISH) > 0);
+        assert!(assert_links_are_the_edges(&wordnet, &none, &ENGLISH, false) > 0);
         let (e, f) = wiktionary("wiktionary.jsonl", &ENGLISH, false);
-        assert!(assert_links_are_the_edges(&e, &f, &ENGLISH) > 0);
+        assert!(assert_links_are_the_edges(&e, &f, &ENGLISH, false) > 0);
         for (name, lang) in [
             ("wiktionary-fr.jsonl", FRENCH),
             ("wiktionary-de.jsonl", GERMAN),
             ("wiktionary-ru.jsonl", RUSSIAN),
         ] {
             let (e, f) = wiktionary(name, &lang, true);
-            assert_links_are_the_edges(&e, &f, &lang);
+            assert_links_are_the_edges(&e, &f, &lang, false);
         }
         let toki = crate::source::toki_pona::parse(&fixture("toki-pona.toml")).unwrap();
-        assert!(assert_links_are_the_edges(&toki, &none, &TOKI_PONA) > 0);
+        assert!(assert_links_are_the_edges(&toki, &none, &TOKI_PONA, false) > 0);
         let shuowen = crate::source::shuowen::parse(&fixture("shuowen-mini.tar.gz")).unwrap();
-        assert!(assert_links_are_the_edges(&shuowen.entries, &none, &SHUOWEN) > 0);
+        assert!(assert_links_are_the_edges(&shuowen.entries, &none, &SHUOWEN, false) > 0);
     }
 
     #[test]
@@ -256,7 +281,7 @@ mod tests {
     fn links_match_the_graph_edges_in_the_real_webster_text() {
         let path = std::env::var("WORDGRAPH_WEBSTER").unwrap();
         let entries = crate::source::webster::parse(Path::new(&path)).unwrap();
-        assert!(assert_links_are_the_edges(&entries, &Vec::new(), &ENGLISH) > 100_000);
+        assert!(assert_links_are_the_edges(&entries, &Vec::new(), &ENGLISH, true) > 100_000);
     }
 
     #[test]

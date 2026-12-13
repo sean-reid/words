@@ -170,6 +170,7 @@ fn absorb(scan: &mut Scan, line: Line, code: &str, entry_forms: bool, capital_na
             senses.push(Part {
                 pos: pos.clone(),
                 range: text.len()..text.len() + g.len(),
+                ..Part::default()
             });
             text.push_str(g);
             text.push('\n');
@@ -190,6 +191,7 @@ fn absorb(scan: &mut Scan, line: Line, code: &str, entry_forms: bool, capital_na
         headwords: vec![line.word],
         text,
         senses,
+        hidden: Vec::new(),
     });
 }
 

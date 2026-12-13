@@ -1,5 +1,6 @@
 use super::{Entry, Sense};
 use anyhow::Context;
+use std::ops::Range;
 use std::path::Path;
 
 /// Reads the Project Gutenberg plain text of Webster's Unabridged Dictionary (1913), ebook 29765.
@@ -23,11 +24,12 @@ fn parse_text(text: &str) -> Vec<Entry> {
         .windows(2)
         .map(|w| {
             let headwords = split_headwords(lines[w[0]]);
-            let (text, senses) = definition_text(&lines[w[0] + 1..w[1]]);
+            let (text, senses, hidden) = definition_text(&lines[w[0] + 1..w[1]]);
             Entry {
                 headwords,
                 text,
                 senses,
+                hidden,
             }
         })
         .collect()
@@ -98,8 +100,11 @@ fn is_sense_start(p: &str) -> bool {
 /// Marks the start of a sense in the text `clean` filters.
 const MARK: char = '\u{1}';
 
+/// Brackets a sub-sense letter such as the a of "(a)", which the display leaves out.
+const LETTER: char = '\u{2}';
+
 /// The cleaned definition and its senses, one per kept paragraph, without their list numbers.
-fn definition_text(lines: &[&str]) -> (String, Vec<Sense>) {
+fn definition_text(lines: &[&str]) -> (String, Vec<Sense>, Vec<Range<usize>>) {
     let paras = paragraphs(lines);
     let mut out = String::new();
     for p in paras.iter().skip(1) {
@@ -144,19 +149,26 @@ fn definition_text(lines: &[&str]) -> (String, Vec<Sense>) {
     split_senses(&clean(&out))
 }
 
-fn split_senses(marked: &str) -> (String, Vec<Sense>) {
+fn split_senses(marked: &str) -> (String, Vec<Sense>, Vec<Range<usize>>) {
     let mut text = String::with_capacity(marked.len());
     let mut starts = Vec::new();
+    let mut hidden = Vec::new();
+    let mut open = 0;
     for c in marked.chars() {
-        if c == MARK {
-            starts.push(text.len());
-        } else {
-            text.push(c);
+        match c {
+            MARK => starts.push(text.len()),
+            LETTER if open == 0 => open = text.len() + 1,
+            LETTER => {
+                hidden.push(open - 1..text.len());
+                open = 0;
+            }
+            _ => text.push(c),
         }
     }
-    let senses = starts
+    let ends: Vec<usize> = starts.iter().skip(1).copied().chain([text.len()]).collect();
+    let mut senses: Vec<Sense> = starts
         .iter()
-        .zip(starts.iter().skip(1).chain([&text.len()]))
+        .zip(&ends)
         .filter_map(|(&from, &to)| {
             let part = &text[from..to];
             let body = part.trim_start();
@@ -168,12 +180,25 @@ fn split_senses(marked: &str) -> (String, Vec<Sense>) {
             let start = to - body.len();
             let end = start + body.trim_end().len();
             (end > start).then_some(Sense {
-                pos: None,
                 range: start..end,
+                ..Sense::default()
             })
         })
         .collect();
-    (text, senses)
+    let last = senses.len().saturating_sub(1);
+    for (i, s) in senses.iter_mut().enumerate() {
+        s.label = i < last && is_field_label(&text[s.range.clone()]);
+    }
+    (text, senses, hidden)
+}
+
+/// A sense that is only a capitalised word or two, the field label of the sense after it.
+fn is_field_label(sense: &str) -> bool {
+    let words: Vec<&str> = sense.split_whitespace().collect();
+    (1..=3).contains(&words.len())
+        && words.iter().all(|w| {
+            w.chars().all(char::is_alphabetic) && w.chars().next().is_some_and(char::is_uppercase)
+        })
 }
 
 /// Whether a line closes the definition sentence; quotations and citations follow on later lines.
@@ -195,6 +220,12 @@ fn is_label(inner: &str) -> bool {
         && inner
             .split_whitespace()
             .all(|w| w.chars().next().is_some_and(char::is_uppercase))
+}
+
+/// Whether a parenthesised group is the letter or digit that numbers a sub-sense, as in "(a)".
+fn is_sub_sense_letter(inner: &str) -> bool {
+    let mut chars = inner.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphanumeric()) && chars.next().is_none()
 }
 
 /// Drops etymologies, usage labels, quotations, and the "Defn:" marker.
@@ -228,6 +259,8 @@ fn clean(s: &str) -> String {
         let inner = text[a + 1..b].to_string();
         let keep = if is_label(&inner.replace(MARK, "")) {
             " ".to_string()
+        } else if is_sub_sense_letter(&inner) {
+            format!(" {LETTER}{inner}{LETTER} ")
         } else {
             format!(" {inner} ")
         };
@@ -286,7 +319,10 @@ mod tests {
             "\u{1}1. A (Mar. \u{1}Law) b ",
         ] {
             let plain = marked.replace(MARK, "");
-            assert_eq!(split_senses(&clean(marked)).0, clean(&plain));
+            assert_eq!(
+                split_senses(&clean(marked)).0,
+                split_senses(&clean(&plain)).0
+            );
         }
     }
 
