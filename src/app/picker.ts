@@ -11,12 +11,12 @@ import {
   shortName,
 } from "./registry";
 
-const HAN = /[㐀-鿿豈-﫿]+/g;
+const HAN = /^[㐀-鿿豈-﫿]+$/;
 
 const withLang = (text: string, lang: string): string =>
   `<span${lang ? ` lang="${lang}"` : ""}>${esc(text)}</span>`;
 
-const nameHtml = (text: string, lang: string): string =>
+export const nameHtml = (text: string, lang: string): string =>
   text
     .split(/([㐀-鿿豈-﫿]+)/)
     .filter((part) => part !== "")

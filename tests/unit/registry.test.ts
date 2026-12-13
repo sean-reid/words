@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DictSummary, Index } from "../../src/app/data";
-import { panelHtml } from "../../src/app/picker";
+import { nameHtml, panelHtml } from "../../src/app/picker";
 import {
   displayName,
   groupDicts,
@@ -124,5 +124,22 @@ describe("panelHtml", () => {
     expect(html).toContain("Newdict &lt;b&gt;");
     expect(html).not.toContain("<b>");
     expect(html).toContain(">Other</p>");
+  });
+});
+
+describe("nameHtml", () => {
+  it("tags every Han-initial name, however often it is called", () => {
+    for (let i = 0; i < 3; i++) {
+      expect(nameHtml("說文解字", "en")).toBe(
+        '<span lang="zh-Hant">說文解字</span>',
+      );
+      expect(nameHtml("文言", "")).toBe('<span lang="zh-Hant">文言</span>');
+    }
+  });
+
+  it("splits mixed names and keeps the given language on the rest", () => {
+    expect(nameHtml("Shuowen 說文解字", "en")).toBe(
+      '<span lang="en">Shuowen </span><span lang="zh-Hant">說文解字</span>',
+    );
   });
 });
