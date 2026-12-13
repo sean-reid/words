@@ -47,11 +47,22 @@ const idle = (): boolean => {
 /** Dictionaries whose words are legitimately shorter than three letters. */
 const MIN_LABEL: Record<string, number> = { "toki-pona": 2, shuowen: 1 };
 
+const LANG: Record<string, string> = { shuowen: "zh-Hant" };
+
 export function mountExplorer(host: Host, data: Dataset): () => void {
   const undo: (() => void)[] = [];
   const teardown = () => {
     for (const f of undo.splice(0).reverse()) f();
   };
+  const root = document.documentElement;
+  const lang = LANG[data.dict.id];
+  if (lang) {
+    const before = root.lang;
+    root.lang = lang;
+    undo.push(() => {
+      root.lang = before;
+    });
+  }
   try {
     mount(host, data, (f) => undo.push(f));
   } catch (e) {
