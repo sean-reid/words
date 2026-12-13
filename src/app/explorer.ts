@@ -44,7 +44,7 @@ const idle = (): boolean => {
 };
 
 /** Dictionaries whose words are legitimately shorter than three letters. */
-const MIN_LABEL: Record<string, number> = { "toki-pona": 2 };
+const MIN_LABEL: Record<string, number> = { "toki-pona": 2, shuowen: 1 };
 
 export function mountExplorer(host: Host, data: Dataset): () => void {
   const undo: (() => void)[] = [];

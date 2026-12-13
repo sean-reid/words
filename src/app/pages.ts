@@ -10,6 +10,7 @@ const SHORT: Record<string, string> = {
   wordnet: "WordNet",
   "wiktionary-en": "Wiktionary",
   "toki-pona": "Toki Pona",
+  shuowen: "Shuowen",
 };
 
 export const shortName = (d: Pick<DictSummary, "id" | "name">): string =>

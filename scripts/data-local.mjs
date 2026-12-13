@@ -6,7 +6,7 @@ import { publishDict, publishLatest } from "./publish-data.mjs";
 
 const BIN = "tools/wordgraph/target/release/wordgraph";
 const usage = `usage: data-local.mjs <id>=<source> ...
-  ids: webster-1913, wordnet, wiktionary-en, toki-pona
+  ids: webster-1913, wordnet, wiktionary-en, toki-pona, shuowen
   WORDS_DATA is the output directory (default node_modules/.cache/words-data)`;
 
 async function main() {

@@ -24,7 +24,6 @@ pub fn words(text: &str) -> Vec<Token<'_>> {
 }
 
 /// One token per alphabetic character.
-#[allow(dead_code)]
 pub fn chars(text: &str) -> Vec<Token<'_>> {
     let mut out = Vec::new();
     let mut starts_sentence = true;
