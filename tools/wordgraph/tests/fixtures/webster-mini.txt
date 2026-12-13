@@ -1,0 +1,65 @@
+The Project Gutenberg eBook of a small test dictionary
+
+*** START OF THE PROJECT GUTENBERG EBOOK TEST ***
+
+LIGHT
+Light, n. Etym: [Test.]
+
+Defn: That which makes things bright.
+
+BRIGHT
+Bright, n. Etym: [Test.]
+
+Defn: Full of light.
+
+DARK
+Dark, n. Etym: [Test.]
+
+Defn: Without light.
+
+GLOOM
+Gloom, n. Etym: [Test.]
+
+Defn: The state of being dark.
+
+STAR
+Star, n. Etym: [Test.]
+
+Defn: A bright point of light in the sky, like the sun.
+
+SUN
+Sun, n. Etym: [Test.]
+
+Defn: The star that gives light to the sky.
+
+SKY
+Sky, n. Etym: [Test.]
+
+Defn: The space above the sun and the star; the sky.
+
+MOON
+Moon, n. Etym: [Test.]
+
+Defn: A pale star that follows the sun across the sky.
+
+TWILIGHT
+Twilight, n. Etym: [Test.]
+
+Defn: The dim light after the sun sets.
+
+DOG
+Dog, n. Etym: [Test.]
+
+Defn: A tame beast.
+
+HOUND
+Hound, n. Etym: [Test.]
+
+Defn: A dog that hunts.
+
+OF
+Of, n. Etym: [Test.]
+
+Defn: Belonging to.
+
+*** END OF THE PROJECT GUTENBERG EBOOK TEST ***

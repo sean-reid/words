@@ -54,6 +54,30 @@ impl Graph {
         }
     }
 
+    /// The same graph with ids renumbered to the byte-wise order of the words.
+    pub fn sorted(&self) -> Graph {
+        let mut order: Vec<u32> = (0..self.n() as u32).collect();
+        order.sort_unstable_by(|&a, &b| {
+            self.words[a as usize]
+                .as_bytes()
+                .cmp(self.words[b as usize].as_bytes())
+        });
+        let mut fwd = vec![0u32; self.n()];
+        for (new, &old) in order.iter().enumerate() {
+            fwd[old as usize] = new as u32;
+        }
+        let edges = (0..self.n())
+            .flat_map(|u| self.out(u).iter().map(move |&v| (u, v)))
+            .map(|(u, v)| (fwd[u], fwd[v as usize]))
+            .collect();
+        let words = order
+            .iter()
+            .map(|&o| self.words[o as usize].clone())
+            .collect();
+        let self_loop = order.iter().map(|&o| self.self_loop[o as usize]).collect();
+        Graph::from_edges(words, edges, self_loop)
+    }
+
     pub fn build(entries: &[Entry]) -> (Graph, BuildReport) {
         let mut index: HashMap<String, u32> = HashMap::new();
         let mut words: Vec<String> = Vec::new();
@@ -213,5 +237,21 @@ mod tests {
         assert!(g.out(id("dog") as usize).contains(&id("bark")));
         assert!(g.inn(id("dog") as usize).contains(&id("a")));
         assert!(g.self_loop[id("a") as usize]);
+    }
+
+    #[test]
+    fn sorting_renumbers_without_changing_edges() {
+        let g = Graph::from_edges(
+            vec!["pear".into(), "apple".into(), "fig".into()],
+            vec![(0, 1), (1, 2), (2, 0)],
+            vec![false, true, false],
+        );
+        let s = g.sorted();
+        assert_eq!(s.words, ["apple", "fig", "pear"]);
+        assert_eq!(s.out(0), [1]);
+        assert_eq!(s.out(1), [2]);
+        assert_eq!(s.out(2), [0]);
+        assert_eq!(s.inn(0), [2]);
+        assert_eq!(s.self_loop, [true, false, false]);
     }
 }

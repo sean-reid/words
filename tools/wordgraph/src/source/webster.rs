@@ -1,7 +1,15 @@
 use super::Entry;
+use anyhow::Context;
+use std::path::Path;
 
-/// Parses the Project Gutenberg plain text of Webster's Unabridged Dictionary (1913), ebook 29765.
-pub fn parse(text: &str) -> Vec<Entry> {
+/// Reads the Project Gutenberg plain text of Webster's Unabridged Dictionary (1913), ebook 29765.
+pub fn parse(input: &Path) -> anyhow::Result<Vec<Entry>> {
+    let text =
+        std::fs::read_to_string(input).with_context(|| format!("reading {}", input.display()))?;
+    Ok(parse_text(&text))
+}
+
+fn parse_text(text: &str) -> Vec<Entry> {
     let body = gutenberg_body(text);
     let lines: Vec<&str> = body.lines().collect();
     let mut starts = Vec::new();
@@ -188,7 +196,7 @@ mod tests {
 
     #[test]
     fn parses_entries_senses_and_variants() {
-        let e = parse(SAMPLE);
+        let e = parse_text(SAMPLE);
         assert_eq!(e.len(), 2);
         assert_eq!(e[0].headwords, vec!["aback"]);
         assert!(e[0].text.contains("Toward the back or rear"));
@@ -203,7 +211,7 @@ mod tests {
 
     #[test]
     fn drops_unquoted_quotations_and_labels() {
-        let e = parse(
+        let e = parse_text(
             "ABANDON\nA*ban\"don, v.t.\n\n1. To cast or drive out; to reject. [Obs.]\nThat he might abandon them. Udall.\n\n2. (Mar. Law) To give up;\nto quit (as a claim).\nHope could not be abandoned. I. Taylor.\n",
         );
         assert!(e[0].text.contains("to reject"));
@@ -216,7 +224,7 @@ mod tests {
 
     #[test]
     fn falls_back_to_the_first_paragraph() {
-        let e = parse("A PER SE\nA per se Etym: (L. per se), one preeminent; a nonesuch.\n");
+        let e = parse_text("A PER SE\nA per se Etym: (L. per se), one preeminent; a nonesuch.\n");
         assert_eq!(e[0].headwords, vec!["a per se"]);
         assert!(e[0].text.contains("one preeminent"));
         assert!(!e[0].text.contains("per se"));
@@ -225,8 +233,8 @@ mod tests {
 
     #[test]
     fn reads_crlf_text_the_same() {
-        let lf = parse(SAMPLE);
-        let crlf = parse(&SAMPLE.replace('\n', "\r\n"));
+        let lf = parse_text(SAMPLE);
+        let crlf = parse_text(&SAMPLE.replace('\n', "\r\n"));
         assert_eq!(lf.len(), crlf.len());
         for (a, b) in lf.iter().zip(&crlf) {
             assert_eq!(a.headwords, b.headwords);
@@ -239,7 +247,8 @@ mod tests {
 
     #[test]
     fn quotations_open_after_punctuation_and_close() {
-        let e = parse("SPAN\nSpan, n.\n\nDefn: A measure (\"a hand\"), \"or so\"; still kept.\n");
+        let e =
+            parse_text("SPAN\nSpan, n.\n\nDefn: A measure (\"a hand\"), \"or so\"; still kept.\n");
         assert!(!e[0].text.contains("hand"));
         assert!(!e[0].text.contains("or so"));
         assert!(e[0].text.contains("still kept"));
@@ -247,7 +256,8 @@ mod tests {
 
     #[test]
     fn an_inch_mark_does_not_open_a_quotation() {
-        let e = parse("SPAN\nSpan, n.\n\nDefn: A measure of 9\" or more; the reach of a hand.\n");
+        let e =
+            parse_text("SPAN\nSpan, n.\n\nDefn: A measure of 9\" or more; the reach of a hand.\n");
         assert!(e[0].text.contains("reach of a hand"));
     }
 }
