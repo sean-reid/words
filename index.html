@@ -8,14 +8,28 @@
       content="Dictionaries as graphs: every word linked to the words that define it."
     />
     <title>words</title>
+    <link
+      rel="preload"
+      href="/fonts/source-serif-4.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
-    <main id="app">
-      <h1>words</h1>
-      <p>
-        Dictionaries as graphs: every word linked to the words that define it.
-      </p>
-    </main>
+    <header>
+      <a class="mark" href="/">words</a>
+      <nav id="tabs" aria-label="Dictionaries"></nav>
+      <input
+        id="search"
+        type="search"
+        placeholder="Find a word"
+        aria-label="Find a word"
+        autocomplete="off"
+        spellcheck="false"
+      />
+    </header>
+    <main id="app"></main>
   </body>
 </html>

@@ -1,0 +1,92 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import type { Meta } from "../../src/app/data";
+import { footer, legend, ranks, rings, summary } from "../../src/app/summary";
+
+const out = process.env.WORDGRAPH_OUT;
+const n = (x: number) => x.toLocaleString("en-US");
+
+describe.skipIf(!out)(
+  "the summary from the wordgraph fixture meta.json",
+  () => {
+    const meta = JSON.parse(
+      readFileSync(join(out!, "meta.json"), "utf8"),
+    ) as Meta;
+
+    it("states the numbers from meta.json", () => {
+      const html = summary(meta, false);
+      for (const x of [
+        meta.nodes,
+        meta.edges,
+        meta.never_used,
+        meta.kernel,
+        meta.core,
+      ]) {
+        expect(html).toContain(`<span class="num">${n(x)}</span>`);
+      }
+      expect(html).toContain(`>${n(meta.weak_components - 1)}</span> island`);
+      for (const title of [
+        "Size",
+        "The kernel",
+        "Grounding set",
+        "Cycles",
+        "Synonym rings",
+        "Most used",
+        "Islands",
+      ]) {
+        expect(html).toContain(`<h2>${title}</h2>`);
+      }
+    });
+
+    it("shows the content lists until function words are included", () => {
+      const [first] = meta.content.top_used[0]!;
+      const [all] = meta.top_used[0]!;
+      expect(ranks(meta, false)).toContain(`<span>${first}</span>`);
+      expect(ranks(meta, true)).toContain(`<span>${all}</span>`);
+      expect(ranks(meta, false)).not.toEqual(ranks(meta, true));
+      expect(rings(meta, true).split("</li>").length).toBeGreaterThan(1);
+    });
+
+    it("lists a band count for each ring", () => {
+      const html = legend(meta);
+      meta.bands.forEach((b, i) => {
+        expect(html).toContain(`var(--grey-${i})`);
+        expect(html).toContain(`<span class="num">${n(b)}</span>`);
+      });
+    });
+
+    it("links the source, the reference and the code, and states the licence", () => {
+      const html = footer(meta);
+      expect(html).toContain(`href="${meta.url}"`);
+      expect(html).toContain("arxiv.org/abs/1411.0129");
+      expect(html).toContain("github.com/sean-reid/words");
+      expect(html).toContain(meta.licence);
+    });
+
+    it("escapes words from the data", () => {
+      const evil = { ...meta, longest_shortest_cycle: ["<b>x</b>", "y"] };
+      expect(summary(evil, false)).not.toContain("<b>x</b>");
+      expect(summary(evil, false)).toContain("&lt;b&gt;x&lt;/b&gt;");
+    });
+
+    it("states CC BY-SA 4.0 with attribution for Wiktionary and the licence for WordNet", () => {
+      const wikt = footer({
+        ...meta,
+        id: "wiktionary-en",
+        name: "English Wiktionary",
+        licence: "CC BY-SA 4.0",
+      });
+      expect(wikt).toContain(
+        "Derived from English Wiktionary by its contributors",
+      );
+      expect(wikt).toContain("creativecommons.org/licenses/by-sa/4.0");
+      const wn = footer({
+        ...meta,
+        id: "wordnet",
+        licence: "WordNet 3.1 licence",
+      });
+      expect(wn).toContain("wordnet.princeton.edu/license");
+    });
+  },
+);

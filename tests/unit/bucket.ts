@@ -1,0 +1,70 @@
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+export const VERSION = "2026-12-12.1";
+
+export function laidOut(out: string, id = "webster-1913"): string {
+  const root = mkdtempSync(join(tmpdir(), "bucket-"));
+  const dir = join(root, VERSION, id);
+  mkdirSync(dir, { recursive: true });
+  const meta = JSON.parse(readFileSync(join(out, "meta.json"), "utf8"));
+  for (const f of [
+    "meta.json",
+    ...meta.files.map((x: { file: string }) => x.file),
+  ]) {
+    copyFileSync(join(out, f), join(dir, f));
+  }
+  const keys = ["name", "url", "licence", "nodes", "edges", "kernel", "core"];
+  const summary = Object.fromEntries(keys.map((k) => [k, meta[k]]));
+  writeFileSync(
+    join(root, "latest.json"),
+    JSON.stringify({ version: VERSION, dictionaries: [{ id, ...summary }] }),
+  );
+  return root;
+}
+
+export interface Bucket {
+  base: string;
+  hits: string[];
+  down: { value: boolean };
+  close(): Promise<void>;
+}
+
+export async function serve(root: string): Promise<Bucket> {
+  const hits: string[] = [];
+  const down = { value: false };
+  const server: Server = createServer((req, res) => {
+    const path = (req.url ?? "").split("?")[0]!;
+    hits.push(path);
+    if (down.value) {
+      res.statusCode = 503;
+      return res.end();
+    }
+    try {
+      const body = readFileSync(join(root, path.replace(/^\/data\//, "")));
+      res.setHeader("content-length", body.length);
+      const half = Math.ceil(body.length / 2);
+      res.write(body.subarray(0, half));
+      setTimeout(() => res.end(body.subarray(half)), 2);
+    } catch {
+      res.statusCode = 404;
+      res.end();
+    }
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const { port } = server.address() as { port: number };
+  return {
+    base: `http://127.0.0.1:${port}/data`,
+    hits,
+    down,
+    close: () => new Promise((r) => server.close(() => r())),
+  };
+}
