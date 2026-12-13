@@ -13,20 +13,15 @@ use std::time::Instant;
 /// The most used words, left out of the layout backbone because they link everything to everything.
 const HUBS: usize = 100;
 
-/// The hub count for `n` words: `HUBS`, or a twentieth of the words when that is fewer. Graphs of `HUBS`
-/// words or fewer keep the constant.
+/// The hub count for `n` words: a twentieth of them, at most `HUBS`.
 fn hub_count(n: usize) -> usize {
-    if n <= HUBS { HUBS } else { HUBS.min(n / 20) }
+    HUBS.min(n / 20)
 }
 
-/// Thumbnail dot width: thicker for small graphs, whose few dots would vanish at thumbnail size.
+/// Thumbnail dot width: thicker as the graph shrinks below 2000 words, up to twice the base width.
 fn dot_width(n: usize) -> f64 {
-    if n <= HUBS {
-        return thumb::DOT_WIDTH;
-    }
-    (thumb::DOT_WIDTH * (thumb::DOTS as f64 / n as f64).sqrt())
-        .clamp(thumb::DOT_WIDTH, 14.0)
-        .round()
+    let w = thumb::DOT_WIDTH * (2000.0 / n.max(1) as f64).sqrt();
+    (w.clamp(thumb::DOT_WIDTH, 2.0 * thumb::DOT_WIDTH) * 10.0).round() / 10.0
 }
 
 fn timed<T>(label: &str, f: impl FnOnce() -> T) -> T {
@@ -118,14 +113,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn small_graphs_scale_hubs_and_dots() {
-        assert_eq!(hub_count(12), 100);
+    fn hubs_and_dots_scale_continuously_and_leave_large_graphs_alone() {
+        assert_eq!(hub_count(100), 5);
+        assert_eq!(hub_count(101), 5);
         assert_eq!(hub_count(178), 8);
+        assert_eq!(hub_count(1999), 99);
         assert_eq!(hub_count(2000), 100);
         assert_eq!(hub_count(90_000), 100);
-        assert_eq!(dot_width(12), 7.0);
+        assert_eq!(dot_width(100), 14.0);
+        assert_eq!(dot_width(101), 14.0);
+        assert_eq!(dot_width(1999), 7.0);
+        assert_eq!(dot_width(2000), 7.0);
         assert_eq!(dot_width(90_000), 7.0);
-        assert!(dot_width(178) > 7.0 && dot_width(178) <= 14.0);
+        assert!(dot_width(1000) > 7.0 && dot_width(1000) < 14.0);
+        assert_eq!(dot_width(178), 14.0);
     }
 
     #[test]

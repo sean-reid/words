@@ -3,7 +3,8 @@ use anyhow::Context;
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
-/// A definition is an untranslated English fallback when fewer than this share of its words are headwords.
+/// A definition is an untranslated English fallback when fewer than this share of its words, ignoring
+/// one-letter tokens, are headwords.
 const MIN_KNOWN_SHARE: f64 = 0.5;
 
 /// Parses lipu Linku's `words/translations/tok/definition.toml`, a flat table of `word = "definition"`.
@@ -45,7 +46,7 @@ fn parse_str(text: &str) -> anyhow::Result<Vec<Entry>> {
 fn is_toki_pona(def: &str, known: &HashSet<&str>) -> bool {
     let words: Vec<String> = def
         .split(|c: char| !c.is_alphabetic())
-        .filter(|w| !w.is_empty())
+        .filter(|w| w.chars().count() > 1)
         .map(str::to_lowercase)
         .collect();
     let hits = words.iter().filter(|w| known.contains(w.as_str())).count();
@@ -78,10 +79,11 @@ mod tests {
     fn an_english_fallback_keeps_its_headword_with_no_text() {
         let got = parse_str(SAMPLE).unwrap();
         let m = by_word(&got);
-        assert_eq!(got.len(), 17);
-        for w in ["li", "e", "pona", "meli", "tan"] {
+        assert_eq!(got.len(), 19);
+        for w in ["li", "e", "pona", "meli", "tan", "o"] {
             assert_eq!(m[w], "", "{w}");
         }
+        assert!(m["kama"].starts_with("ijo li kama"));
     }
 
     #[test]
@@ -89,7 +91,7 @@ mod tests {
         let entries = parse_str(SAMPLE).unwrap();
         let (g, _) = crate::graph::Graph::build(&entries, &[], &crate::language::TOKI_PONA);
         let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
-        assert_eq!(g.n(), 17);
+        assert_eq!(g.n(), 19);
         assert!(g.out(id("ijo")).contains(&(id("ala") as u32)));
         assert!(g.out(id("li")).contains(&(id("ala") as u32)));
         assert_eq!(g.inn(id("pona")).len(), 0);

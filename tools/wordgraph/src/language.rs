@@ -43,7 +43,7 @@ pub const ENGLISH: Language = Language {
 pub const TOKI_PONA: Language = Language {
     code: "tok",
     tokenizer: Tokenizer::Words,
-    cased: true,
+    cased: false,
     tables: &[],
     function_words: include_str!("../data/toki-pona/function-words.txt"),
 };
