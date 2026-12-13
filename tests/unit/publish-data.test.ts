@@ -158,13 +158,48 @@ describe("publishDict", () => {
     expect(peak).toBe(1);
   });
 
-  it("stops queueing uploads after one fails", async () => {
+  it("stops queueing after a failure, waits for uploads in flight, and never uploads meta.json", async () => {
     const dir = fixture();
-    const put = vi.fn().mockRejectedValue(new Error("boom"));
+    const listing = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"));
+    for (let i = 0; i < 24; i++) {
+      const name = `defs/${String(i).padStart(3, "0")}.bin`;
+      const body = Buffer.from(`shard ${i} `.repeat(200));
+      mkdirSync(join(dir, "defs"), { recursive: true });
+      writeFileSync(join(dir, name), body);
+      listing.files.push({
+        file: name,
+        bytes: body.length,
+        sha256: sha(body),
+      });
+    }
+    writeFileSync(join(dir, "meta.json"), JSON.stringify(listing));
+    const started: string[] = [];
+    const files: string[] = [];
+    let settled = 0;
+    let readAfterFailure = false;
+    let failed = false;
+    const put = vi.fn(async (key: string, file: string) => {
+      started.push(key);
+      files.push(file);
+      await new Promise((r) => setTimeout(r, key.endsWith("003.bin") ? 5 : 30));
+      if (key.endsWith("003.bin")) {
+        failed = true;
+        settled++;
+        throw new Error("boom");
+      }
+      if (failed) readAfterFailure = existsSync(file);
+      settled++;
+    });
     await expect(publishDict(dir, "demo", VERSION, {}, put)).rejects.toThrow(
       "boom",
     );
-    expect(put).toHaveBeenCalledTimes(1);
+    expect(started.length).toBeLessThanOrEqual(16);
+    expect(started.some((k) => k.endsWith("meta.json"))).toBe(false);
+    expect(settled).toBe(started.length);
+    expect(readAfterFailure).toBe(true);
+    expect(
+      files.filter((f) => f.includes("defs-") && existsSync(f)),
+    ).toHaveLength(0);
   });
 
   const bad: [string, () => string, string, string][] = [

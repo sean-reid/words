@@ -128,7 +128,11 @@ export async function publishDict(
       }
     };
     const width = opts.local ? 1 : PARALLEL;
-    await Promise.all(Array.from({ length: width }, worker));
+    const done = await Promise.allSettled(
+      Array.from({ length: width }, worker),
+    );
+    const error = done.find((r) => r.status === "rejected");
+    if (error) throw error.reason;
     await upload(metaUpload);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
