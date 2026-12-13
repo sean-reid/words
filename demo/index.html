@@ -8,9 +8,9 @@
       :root {
         --paper: #f4efe6;
         --ink: #1b1a17;
-        --grey-600: #625c51;
-        --grey-300: #c9c1b1;
-        --grey-100: #e8e1d3;
+        --ink-soft: #625c51;
+        --rule: #c9c1b1;
+        --shade: #e8e1d3;
         --accent: #b3301b;
         --serif: Georgia, serif;
         --mono: ui-monospace, monospace;
@@ -24,17 +24,22 @@
       a {
         color: inherit;
       }
+      .num {
+        font-family: var(--mono);
+        font-size: 0.82em;
+        font-variant-numeric: tabular-nums;
+      }
       header {
         position: relative;
         padding: 1rem 1.1rem;
-        border-bottom: 1px solid var(--grey-300);
+        border-bottom: 1px solid var(--rule);
       }
       main {
         max-width: 30rem;
         padding: 1.2rem 1.1rem 3rem;
       }
       section {
-        border-top: 1px solid var(--grey-300);
+        border-top: 1px solid var(--rule);
         margin-top: 1.2rem;
         padding-top: 1.1rem;
       }

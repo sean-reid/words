@@ -14,8 +14,10 @@ const data: Dataset = {
 };
 
 const el = document.getElementById("word")!;
+const cap =
+  Number(new URLSearchParams(location.search).get("cap")) || undefined;
 const view = (id: number) =>
-  renderWord(el, { data, id, hideFunctionWords: false, onClose: close });
+  renderWord(el, { data, id, cap, hideFunctionWords: false, onClose: close });
 const route = () => {
   const word = decodeURIComponent(location.pathname.split("/")[2] ?? "");
   const id = word ? data.words.find(word) : -1;
