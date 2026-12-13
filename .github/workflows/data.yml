@@ -1,11 +1,6 @@
 name: data
 
-on:
-  workflow_dispatch:
-    inputs:
-      dictionaries:
-        description: Comma-separated dictionary ids to build, or all
-        default: all
+on: workflow_dispatch
 
 permissions:
   contents: read
@@ -24,8 +19,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.plan.outputs.version }}
-      matrix: ${{ steps.plan.outputs.matrix }}
-      ids: ${{ steps.plan.outputs.ids }}
     steps:
       - name: require the deploy token
         run: |
@@ -34,29 +27,7 @@ jobs:
             exit 1
           fi
       - id: plan
-        env:
-          REQUESTED: ${{ inputs.dictionaries }}
-        run: |
-          all='[
-            {"id":"webster-1913","url":"https://www.gutenberg.org/cache/epub/29765/pg29765.txt"},
-            {"id":"wordnet","url":"https://wordnetcode.princeton.edu/wn3.1.dict.tar.gz"},
-            {"id":"wiktionary-en","url":"https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl"}
-          ]'
-          wanted=$(echo "${REQUESTED:-all}" | tr -d ' ')
-          if [ "$wanted" = all ]; then
-            include=$all
-          else
-            include=$(jq -c --arg w "$wanted" '[.[] | select(.id as $i | ($w | split(",") | index($i)))]' <<<"$all")
-            if [ "$(jq length <<<"$include")" -ne "$(echo "$wanted" | tr ',' '\n' | wc -l)" ]; then
-              echo "::error::unknown dictionary in '$wanted'"
-              exit 1
-            fi
-          fi
-          {
-            echo "version=$(date -u +%Y-%m-%d).${{ github.run_number }}"
-            echo "matrix=$(jq -c '{include: .}' <<<"$include")"
-            echo "ids=$(jq -r 'map(.id) | join(" ")' <<<"$include")"
-          } >> "$GITHUB_OUTPUT"
+        run: echo "version=$(date -u +%Y-%m-%d).${{ github.run_number }}" >> "$GITHUB_OUTPUT"
 
   build:
     needs: plan
@@ -64,7 +35,17 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+      matrix:
+        include:
+          - id: webster-1913
+            url: https://www.gutenberg.org/cache/epub/29765/pg29765.txt
+            cached: true
+          - id: wordnet
+            url: https://wordnetcode.princeton.edu/wn3.1.dict.tar.gz
+            cached: true
+          - id: wiktionary-en
+            url: https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl
+            cached: false
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -76,9 +57,16 @@ jobs:
           workspaces: tools/wordgraph
       - run: npm ci
       - run: cargo build --release --locked --manifest-path tools/wordgraph/Cargo.toml
-      - name: disk headroom
-        run: df -h "$RUNNER_TEMP"
+      - name: require free disk
+        run: |
+          free=$(df --output=avail -BG "$RUNNER_TEMP" | tail -1 | tr -dc '0-9')
+          echo "${free} GB free"
+          if [ "$free" -lt 8 ]; then
+            echo "::error::only ${free} GB free on the runner, need at least 8"
+            exit 1
+          fi
       - id: source
+        if: matrix.cached
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/source
@@ -87,8 +75,16 @@ jobs:
         if: steps.source.outputs.cache-hit != 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/source"
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 \
-            -o "$RUNNER_TEMP/source/$(basename "${{ matrix.url }}")" "${{ matrix.url }}"
+          file="$RUNNER_TEMP/source/$(basename "${{ matrix.url }}")"
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fL --retry 3 --retry-all-errors --retry-delay 10 -C - -o "$file" "${{ matrix.url }}"; then
+              exit 0
+            fi
+            echo "download attempt $attempt failed, resuming"
+            sleep 10
+          done
+          echo "::error::could not download ${{ matrix.url }}"
+          exit 1
       - name: build
         run: |
           src="$RUNNER_TEMP/source/$(basename "${{ matrix.url }}")"
@@ -124,11 +120,11 @@ jobs:
         with:
           path: ${{ runner.temp }}/meta
       - name: publish latest.json
-        run: node scripts/publish-data.mjs latest "${{ needs.plan.outputs.version }}" "$RUNNER_TEMP/meta" ${{ needs.plan.outputs.ids }}
+        run: node scripts/publish-data.mjs latest "${{ needs.plan.outputs.version }}" "$RUNNER_TEMP/meta" webster-1913 wordnet wiktionary-en
       - name: smoke
         run: |
           version="${{ needs.plan.outputs.version }}"
-          for id in ${{ needs.plan.outputs.ids }}; do
+          for id in webster-1913 wordnet wiktionary-en; do
             curl -fsS --retry 5 --retry-all-errors --retry-delay 5 "https://words.seanre.id/data/$version/$id/meta.json" |
               cmp - "$RUNNER_TEMP/meta/$id/meta.json"
           done
