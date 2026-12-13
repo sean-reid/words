@@ -79,14 +79,13 @@ export function definitionList(
     more.type = "button";
     more.className = "ws-more ws-def-more";
     more.setAttribute("aria-controls", ol.id);
-    const label = (open: boolean) =>
-      open ? "Show fewer senses" : `Show all ${senses.length} senses`;
-    more.textContent = label(false);
+    more.textContent = `Show all ${senses.length} senses`;
+    more.setAttribute("aria-expanded", "false");
     let open = false;
     more.addEventListener("click", () => {
       open = !open;
       for (const li of rest) li.hidden = !open;
-      more.textContent = label(open);
+      more.setAttribute("aria-expanded", String(open));
     });
     body.append(more);
   }

@@ -178,6 +178,19 @@
 .ws-def-more {
   margin-top: 0.2rem;
 }
+.ws-def-more::after {
+  content: "";
+  display: inline-block;
+  width: 0.4em;
+  height: 0.4em;
+  margin-left: 0.5em;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg) translate(-0.1em, -0.1em);
+}
+.ws-def-more[aria-expanded="true"]::after {
+  transform: rotate(-135deg) translate(-0.1em, -0.1em);
+}
 
 .ws-word h2.ws-def-head {
   margin: 0;

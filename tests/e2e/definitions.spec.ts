@@ -75,15 +75,18 @@ test("a word with many senses folds the rest behind a button", async ({
   );
   const more = page.locator("#word .ws-def-more");
   await expect(more).toHaveText("Show all 8 senses");
+  await expect(more).toHaveAttribute("aria-expanded", "false");
   const box = await more.boundingBox();
   expect(box!.height).toBeGreaterThanOrEqual(44);
   await more.focus();
   await page.keyboard.press("Enter");
   await expect(page.locator("#word .ws-def li:visible")).toHaveCount(8);
-  await expect(more).toHaveText("Show fewer senses");
+  await expect(more).toHaveText("Show all 8 senses");
+  await expect(more).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Space");
   await expect(page.locator("#word .ws-def li:visible")).toHaveCount(5);
   await expect(more).toHaveText("Show all 8 senses");
+  await expect(more).toHaveAttribute("aria-expanded", "false");
 });
 
 test("the definition never overflows the page", async ({ page }) => {
