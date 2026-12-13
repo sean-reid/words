@@ -71,10 +71,15 @@ def source_codepoints(work):
             parts = m.name.split("/")
             if not (m.isfile() and len(parts) == 3 and parts[1] == "data" and parts[2].endswith(".json")):
                 continue
-            j = json.load(tar.extractfile(m))
-            text = j["wordhead"] + j["explanation"]
-            for v in j.get("variants", []):
-                text += v.get("wordhead", "") + v.get("explanation", "")
+            try:
+                j = json.load(tar.extractfile(m))
+                text = j["wordhead"] + j["explanation"]
+                int(j["id"])
+                for v in j.get("variants") or []:
+                    text += v.get("wordhead", "") + v.get("explanation", "")
+            except (ValueError, KeyError, TypeError, AttributeError):
+                print(f"skipping malformed {m.name}", file=sys.stderr)
+                continue
             seen.update(ord(c) for c in text)
     return commit, sorted(c for c in seen if within(c, RARE))
 
