@@ -1,5 +1,5 @@
 use crate::language::{
-    DUTCH, ENGLISH, FRENCH, GERMAN, Language, POLISH, RUSSIAN, SHUOWEN, TOKI_PONA,
+    CZECH, DUTCH, ENGLISH, FRENCH, GERMAN, Language, POLISH, RUSSIAN, SHUOWEN, TOKI_PONA,
 };
 use std::ops::Range;
 
@@ -121,6 +121,13 @@ pub const SOURCES: &[Info] = &[
         id: "wiktionary-pl",
         name: "Wikisłownik (Polish Wiktionary)",
         url: "https://pl.wiktionary.org/",
+        licence: "CC BY-SA 4.0",
+    },
+    Info {
+        lang: &CZECH,
+        id: "wiktionary-cs",
+        name: "Wikislovník (Czech Wiktionary)",
+        url: "https://cs.wiktionary.org/",
         licence: "CC BY-SA 4.0",
     },
     Info {

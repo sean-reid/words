@@ -200,7 +200,7 @@ fn absorb(scan: &mut Scan, line: Line, code: &str, entry_forms: bool, capital_na
 mod tests {
     use super::*;
     use crate::graph::Graph;
-    use crate::language::{DUTCH, ENGLISH, FRENCH, POLISH};
+    use crate::language::{CZECH, DUTCH, ENGLISH, FRENCH, POLISH};
 
     const FIXTURE: &str = include_str!("../../tests/fixtures/wiktionary.jsonl");
 
@@ -330,10 +330,18 @@ mod tests {
 
     const NL: &str = include_str!("../../tests/fixtures/wiktionary-nl.jsonl");
     const PL: &str = include_str!("../../tests/fixtures/wiktionary-pl.jsonl");
-    const NATIVE: [(&str, &str); 5] = [(FR, "fr"), (DE, "de"), (RU, "ru"), (NL, "nl"), (PL, "pl")];
+    const CS: &str = include_str!("../../tests/fixtures/wiktionary-cs.jsonl");
+    const NATIVE: [(&str, &str); 6] = [
+        (FR, "fr"),
+        (DE, "de"),
+        (RU, "ru"),
+        (NL, "nl"),
+        (PL, "pl"),
+        (CS, "cs"),
+    ];
 
     fn native(data: &str, code: &str, entry_forms: bool) -> Scan {
-        let names = ["ru", "nl", "pl"].contains(&code);
+        let names = ["ru", "nl", "pl", "cs"].contains(&code);
         scan_lines(data.as_bytes(), code, entry_forms, names).unwrap()
     }
 
@@ -496,5 +504,25 @@ mod tests {
         assert!(linked(&POLISH, PL, "wprowadzanie", "wlewnik", true));
         drops_name_keeps_word(&POLISH, PL, "Ardenka", "wlewnik");
         assert!(text_of(&native(PL, "pl", false), "Warszawa").is_empty());
+    }
+
+    #[test]
+    fn czech_inflections_come_from_the_forms_list() {
+        assert!(!linked(&CZECH, CS, "obilnina", "zrní", false));
+        assert!(linked(&CZECH, CS, "obilnina", "zrní", true));
+        drops_name_keeps_word(&CZECH, CS, "Hannover", "zrní");
+        assert!(has_pair(&native(CS, "cs", false), "zrní", "zrnit"));
+    }
+
+    #[test]
+    fn czech_names_keep_their_spelling_when_kept() {
+        let kept = Language {
+            capital_names: false,
+            ..CZECH
+        };
+        let s = scan_lines(CS.as_bytes(), "cs", false, false).unwrap();
+        let (g, _) = Graph::build(&s.entries, &[], &kept);
+        assert!(g.words.iter().any(|w| w == "Hannover"));
+        assert!(!g.words.iter().any(|w| w == "hannover"));
     }
 }
