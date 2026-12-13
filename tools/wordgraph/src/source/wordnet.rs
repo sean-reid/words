@@ -28,26 +28,29 @@ pub fn parse(input: &Path) -> Result<Vec<Entry>> {
         .into_iter()
         .map(|(lemma, g)| Entry {
             headwords: vec![lemma],
-            text: g.join(" "),
+            text: g.join("\n"),
         })
         .collect())
 }
 
-/// Reads `noun.exc`, `verb.exc`, `adj.exc` and `adv.exc` as (inflected form, base form) pairs in file order.
-#[allow(dead_code)]
-pub fn exceptions(input: &Path) -> Result<Vec<(String, String)>> {
-    let mut pairs = Vec::new();
-    for pos in POS_FILES {
-        let path = input.join(format!("{pos}.exc"));
-        let text = std::fs::read_to_string(&path)
-            .with_context(|| format!("reading {}", path.display()))?;
-        for line in text.lines() {
+const EXCEPTION_LISTS: [&str; 4] = [
+    include_str!("../../data/wordnet/noun.exc"),
+    include_str!("../../data/wordnet/verb.exc"),
+    include_str!("../../data/wordnet/adj.exc"),
+    include_str!("../../data/wordnet/adv.exc"),
+];
+
+/// WordNet's morphological exception lists as (inflected form, base form) pairs in file order;
+/// a form with several bases yields one pair per base.
+pub fn exceptions() -> impl Iterator<Item = (&'static str, &'static str)> {
+    EXCEPTION_LISTS
+        .into_iter()
+        .flat_map(str::lines)
+        .flat_map(|line| {
             let mut f = line.split_whitespace();
-            let Some(form) = f.next() else { continue };
-            pairs.extend(f.map(|base| (form.to_string(), base.to_string())));
-        }
-    }
-    Ok(pairs)
+            let form = f.next();
+            f.filter_map(move |base| form.map(|form| (form, base)))
+        })
 }
 
 fn parse_synset(line: &str) -> Result<(Vec<String>, String)> {
@@ -73,7 +76,7 @@ fn clean_lemma(w: &str) -> String {
         .iter()
         .find_map(|m| w.strip_suffix(m))
         .unwrap_or(w);
-    w.to_lowercase()
+    w.to_string()
 }
 
 fn definition(gloss: &str) -> String {
@@ -105,6 +108,7 @@ mod tests {
             .map(|e| (e.headwords, e.text))
             .collect();
         let want = vec![
+            entry("Run", "move fast on foot"),
             entry("alpha", "a greek letter"),
             entry("animal", "a living organism that feeds on organic matter"),
             entry("bark", "make a sharp loud sound"),
@@ -132,22 +136,14 @@ mod tests {
     }
 
     #[test]
-    fn reads_exception_pairs() {
-        let got = exceptions(&fixture()).unwrap();
-        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
-        assert_eq!(
-            got,
-            vec![
-                pair("dogs", "dog"),
-                pair("mice", "mouse"),
-                pair("ran", "run"),
-                pair("barking", "bark"),
-                pair("bites", "bite"),
-                pair("bites", "bit"),
-                pair("better", "good"),
-                pair("better", "well"),
-            ]
-        );
+    fn reads_the_vendored_exception_lists() {
+        let got: Vec<_> = exceptions().collect();
+        assert!(got.len() > 5000);
+        assert!(got.contains(&("mice", "mouse")));
+        assert!(got.contains(&("ran", "run")));
+        assert!(got.contains(&("better", "good")));
+        assert!(got.contains(&("better", "well")));
+        assert!(got.iter().all(|(f, b)| !f.is_empty() && !b.is_empty()));
     }
 
     #[test]
@@ -157,7 +153,7 @@ mod tests {
             r#"a unit (used with "of"); a 5" board"#
         );
         assert_eq!(clean_lemma("odd(x)"), "odd(x)");
-        assert_eq!(clean_lemma("Outback(a)"), "outback");
+        assert_eq!(clean_lemma("Outback(a)"), "Outback");
     }
 
     #[test]

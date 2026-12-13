@@ -8,6 +8,9 @@ pub struct Entry {
     pub text: String,
 }
 
+/// (inflected or alternative form, base word) pairs a source lists for its own entries.
+pub type Forms = Vec<(String, String)>;
+
 pub struct Info {
     pub id: &'static str,
     pub name: &'static str,
