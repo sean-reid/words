@@ -1,5 +1,6 @@
 import { type Neighbours, neighbours } from "../graph/neighbours";
 import { describe } from "../graph/describe";
+import { structureLine } from "./structure";
 import { capNote } from "../map/neighbourhood";
 import { type Dataset, dictHref, link, plainClick } from "./context";
 
@@ -117,6 +118,11 @@ export function renderWord(el: HTMLElement, ctx: WordContext): void {
     column("Defined by", keep(nb.defined), data),
     column("Helps define", keep(nb.helps), data),
   );
+
+  void data.structure?.().then((s) => {
+    const line = s && structureLine(s, id, data);
+    if (line && h1.isConnected) h1.after(line);
+  });
 
   el.classList.add("ws-word");
   el.replaceChildren(close, h1, lede, ...(note ? [cap] : []), cols);

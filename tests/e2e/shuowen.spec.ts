@@ -59,3 +59,43 @@ test("suggestions and Enter wait for the end of an IME composition", async ({
   await enter({ keyCode: 229 });
   await expect(page).toHaveURL(DICT);
 });
+
+test("a character shows how it is built and its component links to that character", async ({
+  page,
+}) => {
+  const requested: string[] = [];
+  page.on("request", (r) => requested.push(new URL(r.url()).pathname));
+  await page.goto(`${DICT}/${encodeURIComponent("元")}`);
+  const line = page.locator("#word .ws-structure");
+  await expect(line).toHaveText("From 一 and 兀.");
+  expect(requested.some((p) => p.endsWith("/structure.bin"))).toBe(true);
+  await line.getByRole("link", { name: "一" }).click();
+  await expect(page).toHaveURL(`${DICT}/${encodeURIComponent("一")}`);
+  await expect(page.locator("#word h1")).toHaveText("一");
+  await expect(page.locator("#word .ws-structure")).toHaveCount(0);
+});
+
+test("phonetics and readings read as sentences, and a repeated reading is dropped", async ({
+  page,
+}) => {
+  await page.goto(`${DICT}/${encodeURIComponent("玖")}`);
+  await expect(page.locator("#word .ws-structure")).toHaveText(
+    "From 玉, sounds like 久. Read like 芑.",
+  );
+  await page.goto(`${DICT}/${encodeURIComponent("䞪")}`);
+  await expect(page.locator("#word .ws-structure")).toHaveText(
+    "From 走, sounds like 匠.",
+  );
+});
+
+test("a dictionary without structure never asks for structure.bin", async ({
+  page,
+}) => {
+  const requested: string[] = [];
+  page.on("request", (r) => requested.push(new URL(r.url()).pathname));
+  await page.goto("/webster-1913/sun");
+  await expect(page.locator("#word h1")).toHaveText("sun");
+  await expect(page.locator("#word .ws-structure")).toHaveCount(0);
+  expect(requested.some((p) => p.endsWith(".bin"))).toBe(true);
+  expect(requested.some((p) => p.endsWith("/structure.bin"))).toBe(false);
+});

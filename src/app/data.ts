@@ -1,10 +1,12 @@
 import {
   type Graph,
   type Metrics,
+  type Structure,
   type Words,
   decodeGraph,
   decodeLayout,
   decodeMetrics,
+  decodeStructure,
   decodeWords,
 } from "../data/format";
 
@@ -66,6 +68,7 @@ export interface Dataset {
   graph: Graph;
   metrics: Metrics;
   layout: Layout;
+  structure?: () => Promise<Structure | null>;
 }
 
 export interface Progress {
@@ -73,6 +76,7 @@ export interface Progress {
   total: number;
 }
 
+const STRUCTURE = "structure.bin";
 const BINARIES = ["words.bin", "graph.bin", "layout.bin", "metrics.bin"];
 
 export function createLoader(base = "/data", fetcher: typeof fetch = fetch) {
@@ -130,6 +134,8 @@ export function createLoader(base = "/data", fetcher: typeof fetch = fetch) {
     return p;
   };
 
+  const structures = new Map<string, Promise<Structure | null>>();
+
   const loadIndex = (): Promise<Index> => {
     index ??= get(`${base}/latest.json`)
       .then((r) => r.json() as Promise<Index>)
@@ -174,10 +180,26 @@ export function createLoader(base = "/data", fetcher: typeof fetch = fetch) {
             download(`${base}/${idx.version}/${id}/${f}`, tick),
           ),
         );
+        const words = decodeWords(w!);
+        const structure = meta.files.some((f) => f.file === STRUCTURE)
+          ? () =>
+              remember(structures, id, async () => {
+                try {
+                  const buf = await download(
+                    `${base}/${idx.version}/${id}/${STRUCTURE}`,
+                    () => {},
+                  );
+                  return decodeStructure(buf, words.n);
+                } catch {
+                  return null;
+                }
+              })
+          : undefined;
         return {
           dict,
           meta,
-          words: decodeWords(w!),
+          structure,
+          words,
           graph: decodeGraph(g!),
           layout: decodeLayout(l!),
           metrics: decodeMetrics(m!),

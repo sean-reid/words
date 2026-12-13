@@ -67,6 +67,7 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
     words: data.words,
     graph: data.graph,
     metrics: data.metrics,
+    structure: data.structure,
   };
   let map: MapView | undefined;
   try {
