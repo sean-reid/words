@@ -1,7 +1,7 @@
 use crate::graph::Graph;
 use rayon::prelude::*;
 
-/// Local sparsification by neighbourhood overlap: each word keeps its ceil(deg^exponent) neighbours with the
+/// Local sparsification by closed-neighbourhood overlap: each word keeps its ceil(deg^exponent) neighbours with the
 /// highest Jaccard similarity, ignoring direction and the `hubs` most used words. Returns weighted edges u < v.
 pub fn sparsify(g: &Graph, hubs: usize, exponent: f32) -> Vec<(u32, u32, f32)> {
     let n = g.n();
@@ -22,7 +22,8 @@ pub fn sparsify(g: &Graph, hubs: usize, exponent: f32) -> Vec<(u32, u32, f32)> {
                 .iter()
                 .chain(g.inn(u))
                 .copied()
-                .filter(|&w| !hub[w as usize])
+                .filter(|&w| !hub[w as usize] && w as usize != u)
+                .chain(std::iter::once(u as u32))
                 .collect();
             s.sort_unstable();
             s.dedup();
@@ -34,10 +35,11 @@ pub fn sparsify(g: &Graph, hubs: usize, exponent: f32) -> Vec<(u32, u32, f32)> {
         .flat_map_iter(|v| {
             let mut sims: Vec<(f32, u32)> = nb[v]
                 .iter()
+                .filter(|&&u| u as usize != v)
                 .map(|&u| (jaccard(&nb[v], &nb[u as usize]), u))
                 .collect();
             sims.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-            let k = ((nb[v].len() as f32).powf(exponent).ceil() as usize).max(1);
+            let k = ((nb[v].len().saturating_sub(1) as f32).powf(exponent).ceil() as usize).max(1);
             sims.into_iter().take(k).map(move |(s, u)| {
                 let (a, b) = if (v as u32) < u {
                     (v as u32, u)
@@ -97,6 +99,14 @@ mod tests {
         let kept = sparsify(&g, 0, 0.0);
         assert!(!kept.iter().any(|&(a, b, _)| (a, b) == (3, 4)));
         assert!(kept.iter().all(|&(_, _, s)| s > 0.0));
+    }
+
+    #[test]
+    fn a_lone_pair_keeps_a_weighted_edge() {
+        let g = tiny(2, &[(0, 1)]);
+        let kept = sparsify(&g, 0, 0.5);
+        assert_eq!(kept.len(), 1);
+        assert!(kept[0].2 > 0.0);
     }
 
     #[test]
