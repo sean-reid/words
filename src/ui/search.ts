@@ -3,6 +3,8 @@ import { spellings } from "../data/lookup";
 
 export interface SearchContext {
   words: Words;
+  /** Language of the words, when it differs from the interface. */
+  lang?: string;
   onPick(id: number, word: string): void;
 }
 
@@ -82,6 +84,7 @@ export function attachSearch(
         li.setAttribute("role", "option");
         li.setAttribute("aria-selected", "false");
         li.textContent = ctx.words.word(w);
+        if (ctx.lang) li.lang = ctx.lang;
         li.addEventListener("pointerdown", (e) => {
           e.preventDefault();
           pick(w);

@@ -107,3 +107,32 @@ test("a dictionary without structure never asks for structure.bin", async ({
   expect(requested.some((p) => p.endsWith(".bin"))).toBe(true);
   expect(requested.some((p) => p.endsWith("/structure.bin"))).toBe(false);
 });
+
+test("Han headings are not slanted and only the Han runs are marked Traditional Chinese", async ({
+  page,
+}, info) => {
+  await page.goto(`${DICT}/${encodeURIComponent("元")}`);
+  const h1 = page.locator("#word h1");
+  await expect(h1).toHaveText("元");
+  const style = await h1.evaluate((el) => {
+    const c = getComputedStyle(el);
+    return { synthesis: c.fontSynthesis, style: c.fontStyle };
+  });
+  expect(style.style).toBe("italic");
+  expect(style.synthesis).not.toContain("style");
+  expect(style.synthesis).toContain("small-caps");
+  expect(style.synthesis).toContain("weight");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(h1).toHaveAttribute("lang", "zh-Hant");
+  await expect(page.locator("#word .ws-structure a").first()).toHaveAttribute(
+    "lang",
+    "zh-Hant",
+  );
+  await expect(page.locator("#search")).toHaveAttribute("lang", "zh-Hant");
+  await page.screenshot({ path: info.outputPath("han.png") });
+
+  await page.getByRole("link", { name: "Webster's 1913" }).click();
+  await expect(page).toHaveURL("/webster-1913");
+  await expect(page.locator("[lang]:not(html)")).toHaveCount(0);
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+});

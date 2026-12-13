@@ -87,7 +87,7 @@ describe("ring captions", () => {
     ).toBe(true);
   });
 
-  it("still draws a caption that fits nowhere, while it is on screen", () => {
+  it("drops a caption that fits nowhere instead of drawing over another", () => {
     const collider = new Collider(400, 600);
     collider.add({ x: 200, y: 300, w: 400, h: 600 });
     const caps = layoutCaptions(
@@ -96,7 +96,69 @@ describe("ring captions", () => {
       mono(10),
       collider,
     );
+    expect(caps).toEqual([]);
+  });
+
+  for (const [width, height, size] of [
+    [375, 740, 345],
+    [1440, 900, 828],
+  ] as const) {
+    it(`keeps captions inside the view and apart at every zoom at ${width}px`, () => {
+      for (const z of [1, 2, 3.5, 5, 8, 16, 32, 64]) {
+        for (const [dx, dy] of [
+          [0, 0],
+          [0.3, -0.2],
+          [-0.4, 0.4],
+          [0.6, 0.1],
+        ] as [number, number][]) {
+          const rings = spreadRadii(rules, size * z);
+          const caps = layoutCaptions(
+            rings,
+            {
+              cx: width / 2 + dx * size * z,
+              cy: height / 2 + dy * size * z,
+              width,
+              height,
+            },
+            mono(10.5),
+            new Collider(width, height),
+          );
+          const bands = caps.map((c) => c.band);
+          expect(bands).toEqual([...bands].sort((a, b) => a - b));
+          for (const c of caps) {
+            expect(c.left).toBeGreaterThanOrEqual(4);
+            expect(c.left + c.w).toBeLessThanOrEqual(width - 4);
+            expect(c.y - 6).toBeGreaterThanOrEqual(0);
+            expect(c.y + 6).toBeLessThanOrEqual(height);
+          }
+          for (let i = 0; i < caps.length; i++) {
+            for (let j = i + 1; j < caps.length; j++) {
+              const a = caps[i]!;
+              const b = caps[j]!;
+              const apartX = a.left + a.w <= b.left || b.left + b.w <= a.left;
+              expect(apartX || Math.abs(a.y - b.y) >= 12).toBe(true);
+            }
+          }
+        }
+      }
+    });
+  }
+
+  it("puts a caption on its own ring, wherever the ring is in view", () => {
+    const at = { cx: -300, cy: 300, width: 400, height: 600 };
+    const caps = layoutCaptions(
+      [{ band: 1, r: 500 }],
+      at,
+      mono(10),
+      new Collider(400, 600),
+    );
     expect(caps).toHaveLength(1);
+    const c = caps[0]!;
+    const onRing = (x: number) =>
+      Math.abs(Math.hypot(x - at.cx, c.y - at.cy) - 500);
+    expect(Math.min(onRing(c.left - 6), onRing(c.left + c.w + 6))).toBeLessThan(
+      1e-6,
+    );
   });
 
   it("drops a caption whose rule is entirely off screen", () => {

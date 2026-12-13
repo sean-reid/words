@@ -3,7 +3,7 @@ import { describe } from "../graph/describe";
 import { structureLine } from "./structure";
 import { definitionList } from "./definition";
 import { capNote } from "../map/neighbourhood";
-import { type Dataset, dictHref, link, plainClick } from "./context";
+import { type Dataset, dictHref, link, plainClick, tag } from "./context";
 
 export interface WordContext {
   data: Dataset;
@@ -95,6 +95,7 @@ export function renderWord(el: HTMLElement, ctx: WordContext): void {
   const h1 = document.createElement("h1");
   h1.tabIndex = -1;
   h1.textContent = words.word(id);
+  tag(h1, dict);
   const lede = document.createElement("p");
   lede.className = "ws-lede";
   lede.append(
@@ -161,6 +162,7 @@ export function renderMissing(
   const h1 = document.createElement("h1");
   h1.tabIndex = -1;
   h1.textContent = word;
+  tag(h1, dict);
   const line = document.createElement("p");
   line.className = "ws-lede";
   line.textContent = "That word is not in this dictionary.";

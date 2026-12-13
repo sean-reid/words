@@ -125,6 +125,21 @@ test.describe("map", () => {
     });
   }
 
+  for (const [w, h] of [sizes[0]!, sizes[2]!]) {
+    test(`focusing a word on a small map keeps its neighbours in view at ${w}px`, async ({
+      page,
+    }, info) => {
+      await page.setViewportSize({ width: w, height: h });
+      await open(page);
+      const sun = words.find("sun");
+      await page.evaluate((i) => window.demo.map.focus(i), sun);
+      await page.waitForTimeout(800);
+      expect(await page.evaluate(() => window.demo.map.zoom())).toBeLessThan(2);
+      await page.evaluate((i) => window.demo.map.select(i), sun);
+      await page.screenshot({ path: info.outputPath(`focus-${w}.png`) });
+    });
+  }
+
   for (const [w, h] of sizes) {
     test(`draws a path in the accent colour and clears it at ${w}px`, async ({
       page,

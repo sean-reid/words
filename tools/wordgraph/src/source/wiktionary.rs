@@ -192,6 +192,7 @@ fn absorb(scan: &mut Scan, line: Line, code: &str, entry_forms: bool, capital_na
         text,
         senses,
         hidden: Vec::new(),
+        unlinked: Vec::new(),
     });
 }
 

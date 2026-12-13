@@ -152,6 +152,17 @@ export interface View {
   z: number;
 }
 
+export const FOCUS_ZOOM = 5;
+const FOCUS_WORDS = 60;
+
+// The zoom for opening a word: at least FOCUS_ZOOM on a large map, but never so tight that
+// fewer than FOCUS_WORDS words (at an even spread) stay on screen. Never below the current zoom.
+export const focusZoom = (current: number, n: number): number =>
+  Math.max(
+    current,
+    Math.min(FOCUS_ZOOM, Math.max(1, Math.sqrt(n / FOCUS_WORDS))),
+  );
+
 export const homeView = (): View => ({ x: CENTRE, y: CENTRE, z: 1 });
 
 export const baseScale = (w: number, h: number) => Math.min(w, h) * FIT;

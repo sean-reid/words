@@ -1,7 +1,7 @@
 import "../ui/word.css";
 import { findWord } from "../data/lookup";
 import { createMap, type MapData, type MapView } from "../map";
-import { dictHref, wordHref } from "../ui/context";
+import { dictHref, langOf, wordHref } from "../ui/context";
 import { attachPath } from "../ui/path";
 import { attachSearch } from "../ui/search";
 import { renderMissing, renderWord } from "../ui/word";
@@ -119,9 +119,15 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
     section?.setAttribute("hidden", "");
   });
   section?.removeAttribute("hidden");
+  const lang = langOf(dict);
+  if (lang) {
+    host.search.lang = lang;
+    onExit(() => host.search.removeAttribute("lang"));
+  }
   onExit(
     attachSearch(host.search, {
       words: data.words,
+      lang,
       onPick: (_, word) => go(wordHref(dict, word), { reveal: true }),
     }),
   );

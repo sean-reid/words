@@ -45,6 +45,7 @@ pub fn parse(input: &Path) -> Result<Vec<Entry>> {
                 text,
                 senses,
                 hidden: Vec::new(),
+                unlinked: Vec::new(),
             }
         })
         .collect())

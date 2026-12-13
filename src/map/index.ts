@@ -6,6 +6,7 @@ import {
   buildGrid,
   clampView,
   fitView,
+  focusZoom,
   homeView,
   idsInRect,
   nearest,
@@ -42,6 +43,7 @@ export interface MapOptions {
 export interface MapView {
   select(id: number | null): void;
   focus(id: number): void;
+  zoom(): number;
   showPath(ids: number[] | null): void;
   setOptions(o: MapOptions): void;
   onPick(cb: (id: number | null) => void): void;
@@ -53,6 +55,8 @@ const FUNCTION_WORD = 8;
 const U16 = 65535;
 const GRID_LIMIT = 15000;
 const WALK_LIMIT = 100000;
+const HAN =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 const FALLBACK = {
   paper: "#f4efe6",
   ink: "#1b1a17",
@@ -228,7 +232,7 @@ export function createMap(
     const budget = labelBudget(width, height, view.z, n);
     const label = (id: number, font: string, fill: string, lift: number) => {
       const text = wordOf(id);
-      ctx.font = font;
+      ctx.font = HAN.test(text) ? font.replace("italic ", "") : font;
       const w = ctx.measureText(text).width;
       const x0 = sx(id, k);
       const x = lift
@@ -384,7 +388,7 @@ export function createMap(
       clampView({
         x: data.xy[2 * id]! / U16,
         y: data.xy[2 * id + 1]! / U16,
-        z: Math.max(view.z, 5),
+        z: focusZoom(view.z, n),
       }),
     );
   }
@@ -495,6 +499,7 @@ export function createMap(
   return {
     select,
     focus,
+    zoom: () => view.z,
     showPath,
     setOptions(o) {
       if (destroyed) return;
