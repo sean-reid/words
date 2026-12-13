@@ -2,6 +2,8 @@ Words Serif is a Modified Version of Source Serif 4 (instanced at optical size 2
 
 JetBrains Mono: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
 
+Words Han is a Modified Version of Hanazono Mincho A and B (version 20170904, subset to the Han characters used by the Shuowen Jiezi), renamed because "Hanazono Font", "HanaMinA" and "HanaMinB" are Reserved Font Names. Hanazono Mincho: Copyright (c) 2011, GlyphWiki Project (kamichi@fonts.jp), with Reserved Font Name "Hanazono Font", "HanaMinA", "HanaMinB", "花園フォント", "花園明朝A" and "花園明朝B".
+
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
 https://scripts.sil.org/OFL
