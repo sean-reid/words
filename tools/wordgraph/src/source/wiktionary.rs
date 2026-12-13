@@ -200,7 +200,7 @@ fn absorb(scan: &mut Scan, line: Line, code: &str, entry_forms: bool, capital_na
 mod tests {
     use super::*;
     use crate::graph::Graph;
-    use crate::language::{CZECH, DUTCH, ENGLISH, FRENCH, POLISH};
+    use crate::language::{CZECH, DUTCH, ENGLISH, FRENCH, GREEK, POLISH};
 
     const FIXTURE: &str = include_str!("../../tests/fixtures/wiktionary.jsonl");
 
@@ -331,17 +331,19 @@ mod tests {
     const NL: &str = include_str!("../../tests/fixtures/wiktionary-nl.jsonl");
     const PL: &str = include_str!("../../tests/fixtures/wiktionary-pl.jsonl");
     const CS: &str = include_str!("../../tests/fixtures/wiktionary-cs.jsonl");
-    const NATIVE: [(&str, &str); 6] = [
+    const EL: &str = include_str!("../../tests/fixtures/wiktionary-el.jsonl");
+    const NATIVE: [(&str, &str); 7] = [
         (FR, "fr"),
         (DE, "de"),
         (RU, "ru"),
         (NL, "nl"),
         (PL, "pl"),
         (CS, "cs"),
+        (EL, "el"),
     ];
 
     fn native(data: &str, code: &str, entry_forms: bool) -> Scan {
-        let names = ["ru", "nl", "pl", "cs"].contains(&code);
+        let names = ["ru", "nl", "pl", "cs", "el"].contains(&code);
         scan_lines(data.as_bytes(), code, entry_forms, names).unwrap()
     }
 
@@ -524,5 +526,13 @@ mod tests {
         let (g, _) = Graph::build(&s.entries, &[], &kept);
         assert!(g.words.iter().any(|w| w == "Hannover"));
         assert!(!g.words.iter().any(|w| w == "hannover"));
+    }
+
+    #[test]
+    fn greek_plurals_link_through_form_of_entries_and_the_forms_list() {
+        assert!(has_pair(&native(EL, "el", false), "ζώα", "ζώο"));
+        assert!(linked(&GREEK, EL, "ζώο", "ζωολογία", false));
+        assert!(linked(&GREEK, EL, "ζώο", "ζωολογία", true));
+        drops_name_keeps_word(&GREEK, EL, "Μπαλί", "ζωολογία");
     }
 }

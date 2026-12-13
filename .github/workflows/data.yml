@@ -78,6 +78,10 @@ jobs:
             url: https://kaikki.org/cswiktionary/raw-wiktextract-data.jsonl.gz
             cached: false
             min_nodes: 29000
+          - id: wiktionary-el
+            url: https://kaikki.org/elwiktionary/raw-wiktextract-data.jsonl.gz
+            cached: false
+            min_nodes: 71000
           - id: toki-pona
             url: https://raw.githubusercontent.com/lipu-linku/sona/b1c75625c086757e79445c6b8d050eca05edd90b/words/translations/tok/definition.toml
             sha256: 83cb0ea14e917fcf8396e9450cf8798fa507fd5954f6dee3d29310bea1949f06
@@ -184,7 +188,7 @@ jobs:
         run: |
           set -euo pipefail
           version="${{ needs.plan.outputs.version }}"
-          for id in webster-1913 wordnet wiktionary-en wiktionary-fr wiktionary-de wiktionary-ru wiktionary-nl wiktionary-pl wiktionary-cs toki-pona shuowen; do
+          for id in webster-1913 wordnet wiktionary-en wiktionary-fr wiktionary-de wiktionary-ru wiktionary-nl wiktionary-pl wiktionary-cs wiktionary-el toki-pona shuowen; do
             curl -fsS --retry 5 --retry-all-errors --retry-delay 5 "https://words.seanre.id/data/$version/$id/meta.json" |
               cmp - "$RUNNER_TEMP/meta/$id/meta.json"
           done
@@ -192,7 +196,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || '860e267e26cbf52bdca301d114b3c203' }}
-        run: node scripts/publish-data.mjs latest "${{ needs.plan.outputs.version }}" "$RUNNER_TEMP/meta" webster-1913 wordnet wiktionary-en wiktionary-fr wiktionary-de wiktionary-ru wiktionary-nl wiktionary-pl wiktionary-cs toki-pona shuowen
+        run: node scripts/publish-data.mjs latest "${{ needs.plan.outputs.version }}" "$RUNNER_TEMP/meta" webster-1913 wordnet wiktionary-en wiktionary-fr wiktionary-de wiktionary-ru wiktionary-nl wiktionary-pl wiktionary-cs wiktionary-el toki-pona shuowen
       - name: check latest.json
         shell: bash
         run: |

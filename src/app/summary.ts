@@ -110,6 +110,7 @@ const SOURCE_NAMES: Record<string, string> = {
   "wiktionary-nl": "WikiWoordenboek (Dutch Wiktionary)",
   "wiktionary-pl": "Wikisłownik (Polish Wiktionary)",
   "wiktionary-cs": "Wikislovník (Czech Wiktionary)",
+  "wiktionary-el": "Βικιλεξικό (Greek Wiktionary)",
   "toki-pona": "lipu Linku",
   shuowen: "shuowenjiezi/shuowen",
 };
