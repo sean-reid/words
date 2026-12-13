@@ -32,8 +32,13 @@ export function spreadRadii(rules: Rule[], k: number, min = 1): Ring[] {
   });
 }
 
-// Places every caption on its rule. A caption that collides slides along the rule to another
-// angle; one that cannot fit anywhere is drawn at its own angle anyway, as long as it is on screen.
+// Angles to try for a caption, nearest to its own first: the fixed shifts, then a sweep of the circle.
+const SWEEP = Array.from({ length: 24 }, (_, i) => 0.35 + 0.07 * i);
+const OFFSETS = [...SHIFTS, ...SWEEP.flatMap((s) => [s, -s])];
+const MARGIN = 4;
+
+// Places every caption on its rule, fully inside the view. A caption that collides, or whose
+// spot is off screen, slides along the rule to another angle; one with no free spot is dropped.
 export function layoutCaptions(
   rings: Ring[],
   at: { cx: number; cy: number; width: number; height: number },
@@ -41,26 +46,27 @@ export function layoutCaptions(
   collider: Collider,
 ): Caption[] {
   const out: Caption[] = [];
+  const top = MARGIN + HEIGHT / 2;
+  const bottom = at.height - top;
   for (const { band, r } of rings) {
     const text = CAPTIONS[band]!;
     const w = measure(text);
-    const candidates = SHIFTS.map((shift) => {
+    let placed: Caption | undefined;
+    for (const shift of OFFSETS) {
       const a = -Math.PI * (BASE_ANGLE[band]! + shift);
-      const px = at.cx + r * Math.cos(a);
       const y = at.cy + r * Math.sin(a);
-      const right = px + GAP + w < at.width - 4;
-      const left = Math.max(
-        4,
-        Math.min(at.width - 4 - w, right ? px + GAP : px - GAP - w),
-      );
-      return { left, y, box: { x: left + w / 2, y, w, h: HEIGHT } };
-    });
-    const fit = candidates.find((c) => collider.place(c.box));
-    const chosen =
-      fit ?? (collider.inView(candidates[0]!.box) ? candidates[0] : undefined);
-    if (!chosen) continue;
-    if (!fit) collider.add(chosen.box);
-    out.push({ band, text, left: chosen.left, y: chosen.y, w });
+      if (y < top || y > bottom) continue;
+      const px = at.cx + r * Math.cos(a);
+      for (const left of [px + GAP, px - GAP - w]) {
+        if (left < MARGIN || left + w > at.width - MARGIN) continue;
+        if (collider.place({ x: left + w / 2, y, w, h: HEIGHT })) {
+          placed = { band, text, left, y, w };
+          break;
+        }
+      }
+      if (placed) break;
+    }
+    if (placed) out.push(placed);
   }
   return out;
 }

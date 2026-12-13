@@ -6,6 +6,7 @@ import { shortestPath } from "../../src/graph/path";
 import { mapData } from "./fixtures/data-dir";
 import { lineShare, scan, type Pt } from "./fixtures/pixels";
 
+const SHOTS = "/private/tmp/claude-501/s/762769882999/scratchpad/polish-shots";
 const out = join(mapData, "mini");
 const dev = "http://127.0.0.1:5174";
 
@@ -122,6 +123,25 @@ test.describe("map", () => {
       await expect.poll(() => lineShare(page, segs)).toBe(0);
       expect((await picks(page)).at(-1)).toBeNull();
       await page.screenshot({ path: info.outputPath(`map-${w}.png`) });
+    });
+  }
+
+  for (const [w, h] of [sizes[0]!, sizes[2]!]) {
+    test(`keeps ring captions in view while zooming at ${w}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: w, height: h });
+      await open(page);
+      await page.mouse.move(w / 2, h / 2);
+      for (const step of [0, 1, 2, 3, 4, 5]) {
+        if (step) {
+          await page.mouse.wheel(0, -100);
+          await page.waitForTimeout(250);
+        }
+        await page.screenshot({
+          path: `${SHOTS}/captions-${w}-z${step}.png`,
+        });
+      }
     });
   }
 
