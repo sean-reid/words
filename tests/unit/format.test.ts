@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
@@ -11,6 +12,7 @@ import {
   decodeMetrics,
   decodeWords,
 } from "../../src/data/format";
+import { buildFixture } from "../../scripts/fixture.mjs";
 
 const out = process.env.WORDGRAPH_OUT;
 
@@ -83,6 +85,25 @@ describe.skipIf(!out)("data format v1 from the wordgraph fixture", () => {
     for (const missing of ["", "a", "moo", "moons", "sunny", "zebra"]) {
       expect(words.find(missing), missing).toBe(-1);
     }
+  });
+
+  it("lists the words under a prefix in byte order", () => {
+    const at = (p: string, limit = 99) =>
+      names(words.prefix(p, limit)).join(" ");
+    expect(at("s")).toBe("sky star sun");
+    expect(at("st")).toBe("star");
+    expect(at("sun")).toBe("sun");
+    expect(at("")).toBe(WORDS.join(" "));
+    expect(at("", 3)).toBe("bright dark dog");
+    expect(at("d")).toBe("dark dog");
+    expect(at("do")).toBe("dog");
+    expect(at("t")).toBe("twilight");
+    expect(at("moo")).toBe("moon");
+    expect(at("moons")).toBe("");
+    expect(at("zebra")).toBe("");
+    expect(at("a")).toBe("");
+    expect(at("s", 0)).toBe("");
+    expect(words.prefix("s", 2)).toEqual([8, 9]);
   });
 
   it("stores out-adjacency and derives in-adjacency", () => {
@@ -208,5 +229,51 @@ describe.skipIf(!out)("data format v1 from the wordgraph fixture", () => {
       /WGL1/,
     );
     expect(() => decodeGraph(bytes("graph.bin").slice(0, 30))).toThrow(/WGG1/);
+  });
+});
+
+describe.skipIf(!out)("prefix search across many blocks", () => {
+  it("agrees with a plain filter over 600 sorted words", () => {
+    const letters = "abcdefghij";
+    const heads: string[] = [];
+    for (const a of letters)
+      for (const b of letters) for (const c of "abcdef") heads.push(a + b + c);
+    const text = [
+      "*** START OF THE PROJECT GUTENBERG EBOOK TEST ***",
+      ...heads.map(
+        (h) =>
+          `${h.toUpperCase()}\n${h}, n. Etym: [Test.]\n\nDefn: Full of light.\n`,
+      ),
+      "*** END OF THE PROJECT GUTENBERG EBOOK TEST ***",
+    ].join("\n");
+    const dir = mkdtempSync(join(tmpdir(), "wordgraph-prefix-"));
+    const src = join(dir, "in.txt");
+    writeFileSync(src, text);
+    const dict = buildFixture(src)!;
+    const b = readFileSync(join(dict, "words.bin"));
+    const words = decodeWords(
+      b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer,
+    );
+    expect(words.n).toBeGreaterThan(500);
+    const all = Array.from({ length: words.n }, (_, i) => words.word(i));
+    for (const p of [
+      "",
+      "a",
+      "ab",
+      "abc",
+      "j",
+      "jj",
+      "jjf",
+      "jjg",
+      "ae",
+      "zz",
+      "ba",
+      "c",
+    ]) {
+      const want = all.filter((w) => w.startsWith(p));
+      const got = words.prefix(p, 1000).map((i) => words.word(i));
+      expect(got, p).toEqual(want);
+      expect(words.prefix(p, 7).length, p).toBe(Math.min(7, want.length));
+    }
   });
 });
