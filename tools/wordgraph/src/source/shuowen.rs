@@ -96,7 +96,7 @@ fn build(mut chars: Vec<Character>) -> Shuowen {
     out
 }
 
-/// Node count and the distinct edges a gloss-only graph has against one that also followed the formulae.
+/// Node count and the distinct edges a gloss-only graph has against one that also followed the characters named in formulae; phrases kept as text add none.
 struct Counts {
     heads: usize,
     variants: usize,
@@ -154,7 +154,7 @@ fn report(out: &Shuowen, malformed: usize) {
         c.variants,
     );
     eprintln!(
-        "shuowen: {} edges from glosses, {} with structural references",
+        "shuowen: {} edges from glosses, {} with the characters the formulae name (phrases are not counted)",
         c.gloss_edges, c.all_edges
     );
 }

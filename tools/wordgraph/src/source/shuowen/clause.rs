@@ -300,10 +300,10 @@ fn reading_phrase(clause: &str) -> Option<Text> {
         .chars()
         .filter(|&c| c.is_alphabetic() && !skip.contains(&c))
         .collect();
-    if quoted.is_empty() && book.is_empty() && bare.chars().count() <= 1 {
+    let text = if quoted.is_empty() { bare } else { quoted };
+    if book.is_empty() && text.chars().count() <= 1 {
         return None;
     }
-    let text = if quoted.is_empty() { bare } else { quoted };
     (!text.is_empty()).then_some(Text {
         role: Role::Reading,
         text,
@@ -465,6 +465,9 @@ mod tests {
     #[test]
     fn a_reading_of_one_character_stays_a_character_and_a_longer_one_is_a_phrase() {
         let s = split("从口。讀若汲。");
+        assert_eq!(roles(&s, Role::Reading), "汲");
+        assert!(s.texts.is_empty());
+        let s = split("从口。讀若\u{201C}汲\u{201D}。");
         assert_eq!(roles(&s, Role::Reading), "汲");
         assert!(s.texts.is_empty());
         let s = split("从口。讀若某某。");
