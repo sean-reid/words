@@ -1,4 +1,10 @@
-import { createReadStream, statSync } from "node:fs";
+import {
+  closeSync,
+  createReadStream,
+  openSync,
+  readSync,
+  statSync,
+} from "node:fs";
 import { resolve, sep } from "node:path";
 import type { Plugin } from "vite";
 
@@ -26,6 +32,18 @@ export function resolveDataFile(root: string, pathname: string): string | null {
   }
 }
 
+export function isGzip(file: string): boolean {
+  const fd = openSync(file, "r");
+  try {
+    const head = Buffer.alloc(2);
+    return (
+      readSync(fd, head, 0, 2, 0) === 2 && head[0] === 0x1f && head[1] === 0x8b
+    );
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function devData(root: string): Plugin {
   return {
     name: "words-dev-data",
@@ -42,7 +60,9 @@ export function devData(root: string): Plugin {
         }
         const ext = file.slice(file.lastIndexOf(".") + 1);
         res.setHeader("content-type", TYPES[ext] ?? "application/octet-stream");
-        if (ext === "bin") res.setHeader("content-encoding", "gzip");
+        if (ext === "bin" && isGzip(file)) {
+          res.setHeader("content-encoding", "gzip");
+        }
         res.setHeader("content-length", String(statSync(file).size));
         const stream = createReadStream(file);
         stream.on("error", () => res.destroy());
