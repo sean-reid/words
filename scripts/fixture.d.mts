@@ -1,1 +1,1 @@
-export function buildFixture(input?: string): string | null;
+export function buildFixture(input?: string, id?: string): string | null;

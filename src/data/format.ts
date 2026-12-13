@@ -255,3 +255,82 @@ export function decodeMetrics(buf: ArrayBuffer): Metrics {
     flags: bytes(3),
   };
 }
+
+export type StructureRole =
+  "component" | "phonetic" | "reading" | "form" | "variant";
+
+const ROLES: StructureRole[] = [
+  "component",
+  "phonetic",
+  "reading",
+  "form",
+  "variant",
+];
+
+export type StructureRef =
+  { role: StructureRole; id: number } | { role: StructureRole; ch: string };
+
+export interface Structure {
+  n: number;
+  refs(id: number): StructureRef[];
+}
+
+export function decodeStructure(buf: ArrayBuffer, nodes?: number): Structure {
+  const n = header(buf, "WGS1", 8);
+  if (nodes !== undefined && n !== nodes) {
+    throw new Error(`WGS1: ${n} nodes, expected ${nodes}`);
+  }
+  const bytes = new Uint8Array(buf);
+  const offsets = new Uint32Array(n + 1);
+  let at = 8;
+  const varint = (): number => {
+    let x = 0;
+    for (let shift = 0; ; shift += 7) {
+      if (at >= bytes.length || shift > 28) {
+        throw new Error("WGS1: bad varint");
+      }
+      const b = bytes[at++]!;
+      x += (b & 0x7f) * 2 ** shift;
+      if (b < 0x80) return x;
+    }
+  };
+  for (let u = 0; u < n; u++) {
+    offsets[u] = at;
+    for (let k = varint(); k > 0; k--) {
+      const tag = varint();
+      if (tag >> 1 >= ROLES.length) {
+        throw new Error(`WGS1: unknown role ${tag >> 1}`);
+      }
+      const v = varint();
+      if (tag & 1) {
+        if (v > 0x10ffff || (v >= 0xd800 && v < 0xe000)) {
+          throw new Error(`WGS1: bad character ${v}`);
+        }
+      } else if (v >= n) {
+        throw new Error(`WGS1: node ${v} out of range`);
+      }
+    }
+  }
+  offsets[n] = at;
+  if (at !== bytes.length) throw new Error("WGS1: trailing bytes");
+
+  return {
+    n,
+    refs(id) {
+      if (!Number.isInteger(id) || id < 0 || id >= n) {
+        throw new RangeError(`word id ${id} out of range`);
+      }
+      at = offsets[id]!;
+      const out: StructureRef[] = [];
+      for (let k = varint(); k > 0; k--) {
+        const tag = varint();
+        const v = varint();
+        const role = ROLES[tag >> 1]!;
+        out.push(
+          tag & 1 ? { role, ch: String.fromCodePoint(v) } : { role, id: v },
+        );
+      }
+      return out;
+    },
+  };
+}
