@@ -43,6 +43,7 @@ export interface MapOptions {
 export interface MapView {
   select(id: number | null): void;
   focus(id: number): void;
+  zoom(): number;
   showPath(ids: number[] | null): void;
   setOptions(o: MapOptions): void;
   onPick(cb: (id: number | null) => void): void;
@@ -498,6 +499,7 @@ export function createMap(
   return {
     select,
     focus,
+    zoom: () => view.z,
     showPath,
     setOptions(o) {
       if (destroyed) return;

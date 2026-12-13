@@ -6,7 +6,6 @@ import { shortestPath } from "../../src/graph/path";
 import { mapData } from "./fixtures/data-dir";
 import { lineShare, scan, type Pt } from "./fixtures/pixels";
 
-const SHOTS = "/private/tmp/claude-501/s/762769882999/scratchpad/polish-shots";
 const out = join(mapData, "mini");
 const dev = "http://127.0.0.1:5174";
 
@@ -127,21 +126,17 @@ test.describe("map", () => {
   }
 
   for (const [w, h] of [sizes[0]!, sizes[2]!]) {
-    test(`keeps ring captions in view while zooming at ${w}px`, async ({
+    test(`focusing a word on a small map keeps its neighbours in view at ${w}px`, async ({
       page,
-    }) => {
+    }, info) => {
       await page.setViewportSize({ width: w, height: h });
       await open(page);
-      await page.mouse.move(w / 2, h / 2);
-      for (const step of [0, 1, 2, 3, 4, 5]) {
-        if (step) {
-          await page.mouse.wheel(0, -100);
-          await page.waitForTimeout(250);
-        }
-        await page.screenshot({
-          path: `${SHOTS}/captions-${w}-z${step}.png`,
-        });
-      }
+      const sun = words.find("sun");
+      await page.evaluate((i) => window.demo.map.focus(i), sun);
+      await page.waitForTimeout(800);
+      expect(await page.evaluate(() => window.demo.map.zoom())).toBeLessThan(2);
+      await page.evaluate((i) => window.demo.map.select(i), sun);
+      await page.screenshot({ path: info.outputPath(`focus-${w}.png`) });
     });
   }
 
