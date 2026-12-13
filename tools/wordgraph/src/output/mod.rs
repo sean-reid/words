@@ -48,7 +48,7 @@ fn rank_order(pagerank: &[f64]) -> Vec<u32> {
 /// `g` must have its ids in byte-wise word order.
 pub fn run(g: &Graph, report: &BuildReport, info: &Info, outdir: &str) -> anyhow::Result<()> {
     let n = g.n();
-    let a = summary::analyse(g, report);
+    let a = summary::analyse(g, report, info.lang);
     let backbone = timed("backbone", || crate::backbone::sparsify(g, HUBS, 0.5));
     let weights = crate::embed::fuzzy_weights(n, &backbone);
     let params = crate::embed::Params {

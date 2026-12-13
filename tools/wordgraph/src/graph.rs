@@ -1,3 +1,4 @@
+use crate::language::Language;
 use crate::lemma::Lemmatizer;
 use crate::source::Entry;
 use std::collections::{HashMap, HashSet};
@@ -83,7 +84,11 @@ impl Graph {
     }
 
     /// `forms` are (form, base) pairs the source lists for its own inflections and variants.
-    pub fn build(entries: &[Entry], forms: &[(String, String)]) -> (Graph, BuildReport) {
+    pub fn build(
+        entries: &[Entry],
+        forms: &[(String, String)],
+        lang: &Language,
+    ) -> (Graph, BuildReport) {
         let lowercase: HashSet<&str> = entries
             .iter()
             .flat_map(|e| &e.headwords)
@@ -99,7 +104,7 @@ impl Graph {
                 .headwords
                 .iter()
                 .filter(|h| is_headword(h))
-                .map(|h| fold_case(h, &lowercase))
+                .map(|h| fold_case(h, &lowercase, lang.cased))
                 .collect();
             skipped += e.headwords.len() - usable.len();
             let Some(primary) = usable.first() else {
@@ -117,7 +122,7 @@ impl Graph {
             t.push_str(&e.text);
             t.push('\n');
         }
-        let lem = Lemmatizer::new(&index)
+        let lem = Lemmatizer::new(&index, lang)
             .with_forms(forms)
             .with_usage(texts.iter().map(String::as_str));
         let mut edges = Vec::new();
@@ -169,9 +174,9 @@ fn is_headword(h: &str) -> bool {
 }
 
 /// A capitalised headword is lowercased unless a lowercase entry for the same word exists.
-fn fold_case(h: &str, lowercase: &HashSet<&str>) -> String {
+fn fold_case(h: &str, lowercase: &HashSet<&str>, cased: bool) -> String {
     let lower = h.to_lowercase();
-    if lower == h || lowercase.contains(lower.as_str()) {
+    if !cased || lower == h || lowercase.contains(lower.as_str()) {
         h.to_string()
     } else {
         lower
@@ -237,6 +242,7 @@ pub fn tiny(n: usize, edges: &[(u32, u32)]) -> Graph {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::language::ENGLISH;
 
     #[test]
     fn builds_edges_from_definitions() {
@@ -266,7 +272,7 @@ mod tests {
                 text: "Nonesuch.".into(),
             },
         ];
-        let (g, r) = Graph::build(&entries, &[]);
+        let (g, r) = Graph::build(&entries, &[], &ENGLISH);
         assert_eq!(g.n(), 5);
         assert_eq!(r.skipped_headwords, 1);
         let id = |w: &str| g.words.iter().position(|x| x == w).unwrap() as u32;
@@ -289,6 +295,7 @@ mod tests {
         let (g, _) = Graph::build(
             &[entry(&["American"], "Of America."), entry(&["Bob"], "x")],
             &[],
+            &ENGLISH,
         );
         assert_eq!(g.words, ["american", "bob"]);
     }
@@ -301,7 +308,7 @@ mod tests {
             entry(&["Poland"], "A country."),
             entry(&["country"], "A land."),
         ];
-        let (g, _) = Graph::build(&entries, &[]);
+        let (g, _) = Graph::build(&entries, &[], &ENGLISH);
         assert_eq!(g.words, ["polish", "Polish", "poland", "country"]);
     }
 
@@ -313,7 +320,7 @@ mod tests {
             entry(&["poet"], "A writer, Polish by birth."),
             entry(&["verse"], "Polish it. The polish of a poet."),
         ];
-        let (g, r) = Graph::build(&entries, &[]);
+        let (g, r) = Graph::build(&entries, &[], &ENGLISH);
         let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
         assert_eq!(g.out(id("Polish")), [id("poet") as u32]);
         assert_eq!(g.out(id("polish")), [id("verse") as u32]);
@@ -331,7 +338,7 @@ mod tests {
             entry(&["i"], "The pronoun."),
             entry(&["say"], "I don't know."),
         ];
-        let (g, _) = Graph::build(&entries, &[]);
+        let (g, _) = Graph::build(&entries, &[], &ENGLISH);
         let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
         assert_eq!(g.out(id("Polish")), [id("term") as u32]);
         assert_eq!(g.out(id("polish")).len(), 0);
@@ -346,9 +353,9 @@ mod tests {
             entry(&["paint"], "Apply colour to a wall."),
         ];
         let forms = [("colour".to_string(), "color".to_string())];
-        let (g, _) = Graph::build(&entries, &[]);
+        let (g, _) = Graph::build(&entries, &[], &ENGLISH);
         assert_eq!(g.m(), 0);
-        let (g, r) = Graph::build(&entries, &forms);
+        let (g, r) = Graph::build(&entries, &forms, &ENGLISH);
         assert_eq!(g.m(), 1);
         assert_eq!(r.resolved_tokens, 1);
     }
