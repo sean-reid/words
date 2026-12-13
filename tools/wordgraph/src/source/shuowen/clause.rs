@@ -26,12 +26,23 @@ pub struct Reference {
     pub role: Role,
 }
 
+/// A formula kept as text because it is a phrase, not a list of characters: a description of form,
+/// or a reading longer than one character, with the title of the book it quotes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Text {
+    pub role: Role,
+    pub text: String,
+    pub note: Option<String>,
+}
+
 /// An explanation divided into the text that defines the head and the characters its formulae name.
 pub struct Split {
     /// Gloss clauses only, sentences joined by 。 and clauses by ，.
     pub gloss: String,
     /// Distinct structural references in order of first appearance.
     pub refs: Vec<Reference>,
+    /// Distinct phrases in order of first appearance.
+    pub texts: Vec<Text>,
 }
 
 const READING: [&str; 6] = ["讀若", "讀又若", "讀與", "讀如", "讀爲", "讀曰"];
@@ -48,6 +59,7 @@ const QUOTE_CLOSE: [char; 3] = ['\u{201D}', '》', '\u{2019}'];
 pub fn split(explanation: &str) -> Split {
     let mut sentences: Vec<String> = Vec::new();
     let mut refs: Vec<Reference> = Vec::new();
+    let mut texts: Vec<Text> = Vec::new();
     let mut seen_structure = false;
     for (n, sentence) in cut(explanation, |c| c == '。', true)
         .into_iter()
@@ -64,7 +76,11 @@ pub fn split(explanation: &str) -> Split {
             match classify(clause, seen_structure, n > 0) {
                 Some(kind) => {
                     seen_structure = true;
-                    kind.references(clause).into_iter().for_each(&mut add);
+                    match kind.phrase(clause) {
+                        Some(t) if !texts.contains(&t) => texts.push(t),
+                        Some(_) => {}
+                        None => kind.references(clause).into_iter().for_each(&mut add),
+                    }
                 }
                 None => match label_for_variant(clause, clauses.get(i + 1)) {
                     Some(ch) => add(Reference {
@@ -82,6 +98,7 @@ pub fn split(explanation: &str) -> Split {
     Split {
         gloss: sentences.join("。"),
         refs,
+        texts,
     }
 }
 
@@ -191,12 +208,25 @@ fn is_phonetic(bare: &str) -> bool {
 }
 
 impl Kind {
+    /// The clause as one phrase, for the kinds that are not a list of characters.
+    fn phrase(self, clause: &str) -> Option<Text> {
+        match self {
+            Kind::Form => Some(Text {
+                role: Role::Form,
+                text: unquoted(clause).trim().to_string(),
+                note: None,
+            }),
+            Kind::Reading => reading_phrase(clause),
+            _ => None,
+        }
+    }
+
     fn references(self, clause: &str) -> Vec<Reference> {
         let bare = unquoted(clause);
         let mut out = Vec::new();
         let mut push = |ch: char, role| out.push(Reference { ch, role });
         match self {
-            Kind::Series => {}
+            Kind::Series | Kind::Form => {}
             Kind::Reading => {
                 let at = READING.iter().filter_map(|p| clause.find(p)).min();
                 let tail = at.map_or("", |i| &clause[i..]);
@@ -238,18 +268,47 @@ impl Kind {
                     .into_iter()
                     .for_each(|ch| push(ch, Role::Component));
             }
-            Kind::Form => {
-                let skip = ['象', '形', '之', '其', '亦', '皆'];
-                for ch in bare
-                    .chars()
-                    .filter(|c| c.is_alphabetic() && !skip.contains(c))
-                {
-                    push(ch, Role::Form);
-                }
-            }
         }
         out
     }
+}
+
+/// The reading after 讀若 and the like, when it is a quotation or longer than one character: the quoted
+/// words, or the characters when nothing is quoted, and the title of the book it comes from.
+fn reading_phrase(clause: &str) -> Option<Text> {
+    let at = READING.iter().filter_map(|p| clause.find(p)).min()?;
+    let tail = &clause[at..];
+    let tail = tail.strip_suffix('同').unwrap_or(tail);
+    let inside = |open: &[char], close: &[char]| {
+        let mut found = String::new();
+        let mut depth = 0usize;
+        for (i, ch) in tail.char_indices() {
+            if open.contains(&ch) && tail[i + ch.len_utf8()..].contains(close) {
+                depth += 1;
+            } else if close.contains(&ch) {
+                depth = depth.saturating_sub(1);
+            } else if depth > 0 && ch.is_alphabetic() {
+                found.push(ch);
+            }
+        }
+        found
+    };
+    let quoted = inside(&['\u{201C}', '\u{2018}'], &['\u{201D}', '\u{2019}']);
+    let book = inside(&['《'], &['》']);
+    let skip = ['曰', '若', '又', '與', '如', '爲', '讀'];
+    let bare: String = unquoted(tail)
+        .chars()
+        .filter(|&c| c.is_alphabetic() && !skip.contains(&c))
+        .collect();
+    if quoted.is_empty() && book.is_empty() && bare.chars().count() <= 1 {
+        return None;
+    }
+    let text = if quoted.is_empty() { bare } else { quoted };
+    (!text.is_empty()).then_some(Text {
+        role: Role::Reading,
+        text,
+        note: (!book.is_empty()).then_some(book),
+    })
 }
 
 /// The components named by one stretch of formula text and, when it ends in 聲, its phonetics:
@@ -371,6 +430,17 @@ mod tests {
         assert_eq!(roles(&s, Role::Phonetic), "榮");
     }
 
+    fn phrases(s: &Split, role: Role) -> Vec<String> {
+        s.texts
+            .iter()
+            .filter(|t| t.role == role)
+            .map(|t| match &t.note {
+                Some(n) => format!("{}({n})", t.text),
+                None => t.text.clone(),
+            })
+            .collect()
+    }
+
     #[test]
     fn a_formula_after_a_quotation_is_split_off() {
         let s = split(
@@ -388,7 +458,20 @@ mod tests {
     fn reading_with_a_quoted_guide_and_a_later_alternative() {
         let s = split("石之次玉者。从玉丰聲。讀若《詩》曰\u{201C}瓜瓞菶菶\u{201D}。一曰若𧊧蚌。");
         assert_eq!(s.gloss, "石之次玉者。一曰若𧊧蚌");
-        assert_eq!(roles(&s, Role::Reading), "詩瓜瓞菶");
+        assert_eq!(roles(&s, Role::Reading), "");
+        assert_eq!(phrases(&s, Role::Reading), ["瓜瓞菶菶(詩)"]);
+    }
+
+    #[test]
+    fn a_reading_of_one_character_stays_a_character_and_a_longer_one_is_a_phrase() {
+        let s = split("从口。讀若汲。");
+        assert_eq!(roles(&s, Role::Reading), "汲");
+        assert!(s.texts.is_empty());
+        let s = split("从口。讀若某某。");
+        assert_eq!(roles(&s, Role::Reading), "");
+        assert_eq!(phrases(&s, Role::Reading), ["某某"]);
+        let s = split("从口。讀若《春秋傳》曰\u{201C}嫯而不亂\u{201D}。");
+        assert_eq!(phrases(&s, Role::Reading), ["嫯而不亂(春秋傳)"]);
     }
 
     #[test]
@@ -404,7 +487,7 @@ mod tests {
         assert_eq!(split("玉聲也。从玉令聲。").gloss, "玉聲也");
         let s = split("口齗骨也。象口齒之形。止聲。");
         assert_eq!(s.gloss, "口齗骨也");
-        assert_eq!(roles(&s, Role::Form), "口齒");
+        assert_eq!(phrases(&s, Role::Form), ["象口齒之形"]);
         assert_eq!(roles(&s, Role::Phonetic), "止");
     }
 
@@ -452,8 +535,8 @@ mod tests {
     #[test]
     fn formulae_are_recognised_at_the_clause_start() {
         assert!(split("象形。").gloss.is_empty());
-        assert_eq!(roles(&split("象人立形。"), Role::Form), "人立");
-        assert_eq!(roles(&split("巛象髪。"), Role::Form), "巛髪");
+        assert_eq!(phrases(&split("象人立形。"), Role::Form), ["象人立形"]);
+        assert_eq!(phrases(&split("巛象髪。"), Role::Form), ["巛象髪"]);
         assert_eq!(roles(&split("籒文蓐从茻。"), Role::Variant), "蓐茻");
         assert_eq!(roles(&split("敗、賊皆从貝。"), Role::Component), "貝");
         assert!(split("敗、賊皆从貝。").gloss.is_empty());
@@ -508,11 +591,11 @@ mod tests {
     fn a_description_of_form_after_a_formula_is_structural() {
         let s = split("从金。象角。");
         assert!(s.gloss.is_empty());
-        assert_eq!(roles(&s, Role::Form), "角");
-        assert_eq!(roles(&split("象踞。"), Role::Form), "踞");
+        assert_eq!(phrases(&s, Role::Form), ["象角"]);
+        assert_eq!(phrases(&split("象踞。"), Role::Form), ["象踞"]);
         assert_eq!(
-            roles(&split("象人兩脛後有致之者。"), Role::Form),
-            "人兩脛後有致者"
+            phrases(&split("象人兩脛後有致之者。"), Role::Form),
+            ["象人兩脛後有致之者"]
         );
     }
 

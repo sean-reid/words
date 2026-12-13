@@ -4,7 +4,7 @@ mod summary;
 mod thumb;
 
 pub use format::Ref;
-pub use structure::resolve as resolve_structure;
+pub use structure::{Named, resolve as resolve_structure, shuowen_refs};
 
 use crate::graph::{BuildReport, Graph};
 use crate::source::Info;

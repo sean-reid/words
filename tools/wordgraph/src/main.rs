@@ -24,7 +24,7 @@ fn main() -> anyhow::Result<()> {
     };
     let t = Instant::now();
     let input = Path::new(input);
-    let mut structure: Option<Vec<Vec<(u8, char)>>> = None;
+    let mut structure: Option<Vec<Vec<(u8, output::Named)>>> = None;
     let (entries, forms) = match info.id {
         "webster-1913" => (source::webster::parse(input)?, Vec::new()),
         "wordnet" => (source::wordnet::parse(input)?, Vec::new()),
@@ -32,12 +32,7 @@ fn main() -> anyhow::Result<()> {
         "toki-pona" => (source::toki_pona::parse(input)?, Vec::new()),
         "shuowen" => {
             let s = source::shuowen::parse(input)?;
-            structure = Some(
-                s.structure
-                    .iter()
-                    .map(|refs| refs.iter().map(|r| (r.role.code(), r.ch)).collect())
-                    .collect(),
-            );
+            structure = Some(output::shuowen_refs(&s));
             (s.entries, Vec::new())
         }
         other => bail!("no parser for {other}"),
