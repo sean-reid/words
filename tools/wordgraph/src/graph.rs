@@ -326,6 +326,40 @@ mod tests {
     }
 
     #[test]
+    fn two_capitalised_headwords_share_an_alias_that_resolves_to_the_lowest_id() {
+        let entries = [
+            entry(&["Haus"], "Ein Bau."),
+            entry(&["HAUS"], "Ein Bau."),
+            entry(&["Bau"], "Ein haus."),
+        ];
+        let lang = Language {
+            keep_case: true,
+            ..GERMAN
+        };
+        let (g, _) = Graph::build(&entries, &[], &lang);
+        let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+        assert!(g.out(id("Haus")).contains(&(id("Bau") as u32)));
+        assert!(!g.out(id("HAUS")).contains(&(id("Bau") as u32)));
+    }
+
+    #[test]
+    fn an_alias_never_displaces_a_real_lowercase_headword() {
+        let entries = [
+            entry(&["Sein"], "Ein Wesen."),
+            entry(&["sein"], "Ein Verb."),
+            entry(&["Wesen"], "Ein sein."),
+        ];
+        let lang = Language {
+            keep_case: true,
+            ..GERMAN
+        };
+        let (g, _) = Graph::build(&entries, &[], &lang);
+        let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+        assert!(g.out(id("sein")).contains(&(id("Wesen") as u32)));
+        assert!(!g.out(id("Sein")).contains(&(id("Wesen") as u32)));
+    }
+
+    #[test]
     fn keeps_capitalised_and_lowercase_headwords_apart() {
         let entries = [
             entry(&["polish"], "To rub until shiny."),

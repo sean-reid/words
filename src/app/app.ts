@@ -140,7 +140,7 @@ export function startApp(): void {
           word: $("word")!,
           path: $("path")!,
           search,
-          navigate: (path) => router.navigate(path),
+          navigate: (path, replace) => router.navigate(path, replace),
           leave: (path) => router.leave(path),
           route: routeStore,
           settings,

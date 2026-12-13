@@ -57,6 +57,7 @@ pub fn chars(text: &str) -> Vec<Token<'_>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::language::FRENCH;
 
     fn flat<'a>(t: &[Token<'a>]) -> Vec<(&'a str, bool)> {
         t.iter().map(|t| (t.word, t.starts_sentence)).collect()
@@ -80,10 +81,6 @@ mod tests {
         );
     }
 
-    const FRENCH_ELISIONS: &[&str] = &[
-        "l", "d", "qu", "j", "n", "s", "c", "m", "t", "jusqu", "lorsqu", "puisqu",
-    ];
-
     fn plain<'a>(t: &[Token<'a>]) -> Vec<&'a str> {
         t.iter().map(|t| t.word).collect()
     }
@@ -92,7 +89,7 @@ mod tests {
     fn elided_prefixes_drop_before_either_apostrophe() {
         let text = "l'homme d\u{2019}un qu'il j\u{2019}ai n'a s\u{2019}est c'est m\u{2019}a t'a jusqu'à lorsqu\u{2019}il puisqu'on";
         assert_eq!(
-            plain(&words(text, FRENCH_ELISIONS)),
+            plain(&words(text, FRENCH.elisions)),
             [
                 "homme", "un", "il", "ai", "a", "est", "est", "a", "a", "à", "il", "on"
             ]
@@ -101,7 +98,7 @@ mod tests {
 
     #[test]
     fn elision_ignores_case_and_keeps_the_sentence_start() {
-        let t = words("L\u{2019}Europe, d'Asie. Qu'importe", FRENCH_ELISIONS);
+        let t = words("L\u{2019}Europe, d'Asie. Qu'importe", FRENCH.elisions);
         assert_eq!(
             flat(&t),
             [("Europe", true), ("Asie", false), ("importe", true)]
@@ -112,7 +109,7 @@ mod tests {
     fn words_that_only_start_like_an_elision_stay_whole() {
         let text = "aujourd'hui quelqu\u{2019}un prud'homme presqu'île l' d'";
         assert_eq!(
-            plain(&words(text, FRENCH_ELISIONS)),
+            plain(&words(text, FRENCH.elisions)),
             [
                 "aujourd'hui",
                 "quelqu\u{2019}un",

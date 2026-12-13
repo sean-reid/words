@@ -40,4 +40,25 @@ describe("word lookup", () => {
   it("suggests a capitalised headword for a lowercase prefix", () => {
     expect(suggest(words, "hau")).toEqual([0]);
   });
+
+  it("opens a lowercase English headword from a capitalised path", () => {
+    const english = ["moon", "paris", "turkey", "Turkey"];
+    const w: Words = {
+      n: english.length,
+      word: (id) => english[id]!,
+      find: (x) => english.indexOf(x),
+      prefix: (p, limit) =>
+        english.flatMap((x, i) => (x.startsWith(p) ? [i] : [])).slice(0, limit),
+    };
+    expect(findWord(w, "Paris")).toBe(1);
+    expect(w.word(findWord(w, "Paris"))).toBe("paris");
+    expect(findWord(w, "turkey")).toBe(2);
+    expect(findWord(w, "Turkey")).toBe(3);
+    english.forEach((x, i) => expect(findWord(w, x)).toBe(i));
+  });
+
+  it("suggests the exact-case word first, which Enter picks", () => {
+    expect(suggest(words, "Sein")[0]).toBe(1);
+    expect(suggest(words, "sein")[0]).toBe(2);
+  });
 });

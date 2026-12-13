@@ -342,6 +342,15 @@ mod tests {
         for (data, code) in [(FR, "fr"), (DE, "de"), (RU, "ru")] {
             let s = native(data, code, false);
             assert_eq!(s.malformed, 0);
+            let redirects: String = data
+                .lines()
+                .filter(|l| l.contains("hard-redirect"))
+                .map(|l| format!("{l}\n"))
+                .collect();
+            assert!(!redirects.is_empty());
+            let s = native(&redirects, code, true);
+            assert_eq!(s.malformed, 0);
+            assert!(s.entries.is_empty() && s.forms.is_empty());
         }
     }
 
