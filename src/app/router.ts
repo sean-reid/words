@@ -74,14 +74,16 @@ export interface Router {
 export function startRouter(onRoute: (route: Route) => void): Router {
   const show = () => onRoute(parseRoute(location.pathname));
   document.addEventListener("click", (e) => {
-    const a = (e.target as Element | null)?.closest?.("a");
-    if (!a || !shouldIntercept(e, a, location)) return;
+    const a = (e.target as Element | null)?.closest?.("a[href]");
+    if (!(a instanceof HTMLAnchorElement)) return;
+    if (!shouldIntercept(e, a, location)) return;
     e.preventDefault();
-    navigate(new URL(a.href).pathname);
+    const url = new URL(a.href);
+    navigate(url.pathname + url.search + url.hash);
   });
   addEventListener("popstate", show);
   function navigate(path: string, replace = false): void {
-    if (path === location.pathname + location.search) return;
+    if (path === location.pathname + location.search + location.hash) return;
     if (replace) history.replaceState(null, "", path);
     else history.pushState(null, "", path);
     show();

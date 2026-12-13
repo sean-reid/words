@@ -103,3 +103,41 @@ test("a failed data load shows a retry line", async ({ page }) => {
   await page.getByRole("button", { name: "Retry" }).click();
   await expect(page.locator("#summary")).toContainText("12 words");
 });
+
+test("a second route to the same dictionary mid-load still finishes", async ({
+  page,
+}) => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  await page.route("**/graph.bin", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await page.goto(DICT);
+  await expect(page.locator("#summary")).toContainText("12 words");
+  await expect(page.locator("#progress")).toContainText("Loading");
+  await page.evaluate(() => {
+    const a = document.createElement("a");
+    a.href = "/webster-1913/light";
+    a.id = "to-word";
+    a.textContent = "light";
+    document.body.append(a);
+  });
+  await page.locator("#to-word").click();
+  await expect(page).toHaveTitle("light · Webster's 1913 · words");
+  await expect(page.locator("#progress")).toContainText("Loading");
+  release();
+  await expect(page.locator("#progress")).toBeEmpty();
+  await expect(page.locator("#summary")).toContainText("12 words");
+});
+
+test("focus moves to the heading after each route", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".dicts")).toBeVisible();
+  await expect(page.locator("h1")).toBeFocused();
+  await page.locator(".dicts h2 a").first().click();
+  await expect(page.locator("#summary")).toContainText("12 words");
+  await expect(page.locator("h1")).toBeFocused();
+  await page.locator(`header nav a[aria-current]`).click();
+  await expect(page).toHaveURL(DICT);
+});

@@ -34,23 +34,25 @@ export function laidOut(out: string, id = "webster-1913"): string {
 export interface Bucket {
   base: string;
   hits: string[];
-  down: { value: boolean };
+  down: { value: boolean; match: RegExp | null };
+  chunked: { value: boolean };
   close(): Promise<void>;
 }
 
 export async function serve(root: string): Promise<Bucket> {
   const hits: string[] = [];
-  const down = { value: false };
+  const down = { value: false, match: null as RegExp | null };
+  const chunked = { value: false };
   const server: Server = createServer((req, res) => {
     const path = (req.url ?? "").split("?")[0]!;
     hits.push(path);
-    if (down.value) {
+    if (down.value && (!down.match || down.match.test(path))) {
       res.statusCode = 503;
       return res.end();
     }
     try {
       const body = readFileSync(join(root, path.replace(/^\/data\//, "")));
-      res.setHeader("content-length", body.length);
+      if (!chunked.value) res.setHeader("content-length", body.length);
       const half = Math.ceil(body.length / 2);
       res.write(body.subarray(0, half));
       setTimeout(() => res.end(body.subarray(half)), 2);
@@ -65,6 +67,7 @@ export async function serve(root: string): Promise<Bucket> {
     base: `http://127.0.0.1:${port}/data`,
     hits,
     down,
+    chunked,
     close: () => new Promise((r) => server.close(() => r())),
   };
 }

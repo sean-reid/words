@@ -117,7 +117,20 @@ function licenceLine(meta: Meta): string {
   return `Licence: ${name}.`;
 }
 
+function webUrl(raw: string): URL | null {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "http:" || url.protocol === "https:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 export function footer(meta: Meta): string {
-  const source = SOURCE_NAMES[meta.id] ?? new URL(meta.url).hostname;
-  return `<footer><p>${licenceLine(meta)}</p><a href="${esc(meta.url)}">Source: ${esc(source)}</a><a href="${REFERENCE}">The latent structure of dictionaries</a><a href="${CODE}">Code</a></footer>`;
+  const url = webUrl(meta.url);
+  const name = SOURCE_NAMES[meta.id] ?? url?.hostname ?? meta.id;
+  const source = url
+    ? `<a href="${esc(url.href)}">Source: ${esc(name)}</a>`
+    : `<span>Source: ${esc(name)}</span>`;
+  return `<footer><p>${licenceLine(meta)}</p>${source}<a href="${REFERENCE}">The latent structure of dictionaries</a><a href="${CODE}">Code</a></footer>`;
 }

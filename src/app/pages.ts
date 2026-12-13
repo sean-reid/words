@@ -39,15 +39,15 @@ export function indexPage(
       return `<li><img src="${esc(thumb(index.version, d.id))}" alt="" width="112" height="112" loading="lazy"><div><h2>${link(d.id, d.name, false)}</h2><p class="stats">${stats}</p><p class="licence">${esc(d.licence)}</p></div></li>`;
     })
     .join("");
-  return `<div class="plain"><h1>words</h1><p class="lede">Each dictionary here is a graph. Every headword is a node, with a link from each word in a definition to the word it defines.</p><ul class="dicts">${rows}</ul></div>`;
+  return `<div class="plain"><h1 tabindex="-1">words</h1><p class="lede">Each dictionary here is a graph. Every headword is a node, with a link from each word in a definition to the word it defines.</p><ul class="dicts">${rows}</ul></div>`;
 }
 
 export function dictPage(d: DictSummary): string {
-  return `<div class="dict"><div class="mapwrap"><div id="map"><div class="progress" id="progress" role="status"></div></div><div class="legend" id="legend"></div></div><aside><div id="word"></div><h1>${esc(d.name)}</h1><p class="lede">${LEDE}</p><div id="summary"></div><div id="foot"></div></aside></div>`;
+  return `<div class="dict"><div class="mapwrap"><div id="map"><div class="progress" id="progress" role="status"></div></div><div class="legend" id="legend"></div></div><aside><div id="word"></div><h1 tabindex="-1">${esc(d.name)}</h1><p class="lede">${LEDE}</p><div id="summary"></div><div id="foot"></div></aside></div>`;
 }
 
 export const notFoundPage = (): string =>
-  `<div class="plain"><h1>Not found</h1><p>There is nothing at this address. <a href="/">Back to the dictionaries.</a></p></div>`;
+  `<div class="plain"><h1 tabindex="-1">Not found</h1><p>There is nothing at this address. <a href="/">Back to the dictionaries.</a></p></div>`;
 
 export const loadingPage = (): string =>
   `<div class="plain"><p class="retry" role="status">Loading</p></div>`;

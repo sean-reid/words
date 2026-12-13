@@ -60,6 +60,35 @@ describe.skipIf(!out)("the loader against the wordgraph fixture", () => {
     expect(await res.text()).toMatch(/^<svg /);
   });
 
+  it("does not cache a failed binary and loads it on retry", async () => {
+    const loader = createLoader(bucket.base);
+    await loader.index();
+    bucket.down.value = true;
+    bucket.down.match = /\.bin$/;
+    await expect(loader.dataset("webster-1913")).rejects.toThrow(/503/);
+    bucket.down.value = false;
+    bucket.down.match = null;
+    const data = await loader.dataset("webster-1913");
+    expect(data.graph.m).toBe(data.meta.edges);
+    expect(await loader.dataset("webster-1913")).toBe(data);
+  });
+
+  it("reports progress from the listed sizes when the response has no Content-Length", async () => {
+    bucket.chunked.value = true;
+    try {
+      const seen: Progress[] = [];
+      const data = await createLoader(bucket.base).dataset(
+        "webster-1913",
+        (p) => seen.push(p),
+      );
+      expect(data.words.n).toBe(data.meta.nodes);
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.at(-1)?.loaded).toBe(seen.at(-1)?.total);
+    } finally {
+      bucket.chunked.value = false;
+    }
+  });
+
   it("rejects an unknown dictionary and retries after an outage", async () => {
     const loader = createLoader(bucket.base);
     bucket.down.value = true;

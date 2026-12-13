@@ -240,6 +240,10 @@ aside {
   min-width: 0;
 }
 
+h1:focus {
+  outline: none;
+}
+
 h1 {
   font-size: 2.1rem;
   line-height: 1.1;
@@ -350,7 +354,8 @@ footer {
   flex-wrap: wrap;
 }
 
-footer a {
+footer a,
+footer span {
   min-height: 44px;
   display: inline-flex;
   align-items: center;

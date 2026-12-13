@@ -187,7 +187,7 @@ describe.skipIf(!out)("data format v1 from the wordgraph fixture", () => {
     const svg = readFileSync(join(out!, "thumb.svg"), "utf8");
     expect(svg).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
     expect(svg.length).toBeLessThan(40 * 1024);
-    expect(svg).toContain("<circle");
+    expect(svg).toContain("<ellipse");
     expect(svg).toContain("h0");
   });
 

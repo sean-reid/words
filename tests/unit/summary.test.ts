@@ -70,6 +70,27 @@ describe.skipIf(!out)(
       expect(summary(evil, false)).toContain("&lt;b&gt;x&lt;/b&gt;");
     });
 
+    it("links only http and https sources and never throws on a bad url", () => {
+      expect(footer({ ...meta, url: "https://example.org/x" })).toContain(
+        'href="https://example.org/x"',
+      );
+      for (const url of [
+        "javascript:alert(1)",
+        "not a url",
+        "",
+        "ftp://example.org/",
+      ]) {
+        const html = footer({ ...meta, url });
+        expect(html).not.toContain(`href="${url}"`);
+        expect(html).not.toContain("javascript:");
+        expect(html).toContain(
+          `<span>Source: ${meta.id === "webster-1913" ? "Project Gutenberg" : meta.id}</span>`,
+        );
+      }
+      const bad = footer({ ...meta, id: "demo", url: "nope" });
+      expect(bad).toContain("<span>Source: demo</span>");
+    });
+
     it("states CC BY-SA 4.0 with attribution for Wiktionary and the licence for WordNet", () => {
       const wikt = footer({
         ...meta,

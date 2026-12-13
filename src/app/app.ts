@@ -1,4 +1,4 @@
-import { createLoader, type Progress } from "./data";
+import { createLoader, type Meta, type Progress } from "./data";
 import {
   dictPage,
   errorPage,
@@ -23,37 +23,91 @@ export function startApp(): void {
   let shown: string | null = null;
   let shownShort = "";
   let token = 0;
+  let page = 0;
+  let unsubscribe: (() => void) | undefined;
+  let current: Route = { kind: "index" };
 
   const title = (...parts: string[]) =>
     (document.title = [...parts, "words"].join(" · "));
 
-  function fail(what: string, retry: () => void): void {
+  const focusHeading = () =>
+    main.querySelector("h1")?.focus({ preventScroll: true });
+
+  function leavePage(): number {
+    unsubscribe?.();
+    unsubscribe = undefined;
+    return ++page;
+  }
+
+  function fail(what: string): void {
+    leavePage();
     shown = null;
     main.innerHTML = errorPage(what);
-    main.querySelector("[data-retry]")?.addEventListener("click", retry);
+    main
+      .querySelector("[data-retry]")
+      ?.addEventListener("click", () => render(current));
   }
 
   async function showIndex(mine: number): Promise<void> {
     title();
     dataset.set(null);
     shown = null;
+    leavePage();
     main.innerHTML = loadingPage();
     try {
       const index = await loader.index();
       if (mine !== token) return;
       main.innerHTML = indexPage(index, loader.thumbUrl);
       nav.innerHTML = tabs(index, null);
+      focusHeading();
       for (const img of main.querySelectorAll("img")) {
         img.addEventListener("error", () => (img.style.visibility = "hidden"));
       }
     } catch {
-      if (mine === token) fail("the dictionaries", () => render(current));
+      if (mine === token) fail("the dictionaries");
+    }
+  }
+
+  function mountSummary(meta: Meta): void {
+    $("legend")!.innerHTML = legend(meta);
+    $("summary")!.innerHTML = summary(meta, settings.get().functionWords);
+    $("foot")!.innerHTML = footer(meta);
+    const box = $<HTMLInputElement>("function-words")!;
+    box.addEventListener("change", () =>
+      settings.set({ functionWords: box.checked }),
+    );
+    unsubscribe?.();
+    unsubscribe = settings.subscribe(({ functionWords }) => {
+      box.checked = functionWords;
+      $("ranks")!.innerHTML = ranks(meta, functionWords);
+      $("rings")!.innerHTML = rings(meta, functionWords);
+    });
+  }
+
+  async function load(id: string, mine: number): Promise<void> {
+    try {
+      const meta = await loader.meta(id);
+      if (mine !== page) return;
+      mountSummary(meta);
+      const progress = $("progress")!;
+      const data = await loader.dataset(id, ({ loaded, total }: Progress) => {
+        if (mine !== page) return;
+        const pct = total > 0 ? Math.min(100, (loaded / total) * 100) : 0;
+        progress.textContent = `Loading ${pct.toFixed(0)}%`;
+      });
+      if (mine !== page) return;
+      progress.textContent = "";
+      dataset.set(data);
+    } catch {
+      if (mine === page) fail("this dictionary");
     }
   }
 
   async function showDict(r: Route & { kind: "dict" | "word" }, mine: number) {
+    const heading = r.kind === "word" ? [r.word] : [];
     if (shown === r.dict) {
-      title(...(r.kind === "word" ? [r.word] : []), shownShort);
+      title(...heading, shownShort);
+      focusHeading();
       return;
     }
     try {
@@ -62,53 +116,26 @@ export function startApp(): void {
       if (mine !== token) return;
       const d = index.dictionaries.find((x) => x.id === r.dict);
       nav.innerHTML = tabs(index, d?.id ?? null);
+      dataset.set(null);
+      const mount = leavePage();
       if (!d) {
         title("Not found");
         shown = null;
-        dataset.set(null);
         main.innerHTML = notFoundPage();
+        focusHeading();
         return;
       }
       shown = d.id;
       shownShort = shortName(d);
-      dataset.set(null);
       main.innerHTML = dictPage(d);
-      title(...(r.kind === "word" ? [r.word] : []), shownShort);
-      const progress = $("progress")!;
-      const meta = await loader.meta(d.id);
-      if (mine !== token) return;
-      mountSummary(meta);
-      const onProgress = ({ loaded, total }: Progress) => {
-        const pct = total > 0 ? Math.min(100, (loaded / total) * 100) : 0;
-        progress.textContent = `Loading ${pct.toFixed(0)}%`;
-      };
-      const data = await loader.dataset(d.id, onProgress);
-      if (mine !== token) return;
-      progress.textContent = "";
-      dataset.set(data);
+      title(...heading, shownShort);
+      focusHeading();
+      await load(d.id, mount);
     } catch {
-      if (mine === token) fail("this dictionary", () => render(current));
+      if (mine === token) fail("this dictionary");
     }
   }
 
-  function mountSummary(meta: Parameters<typeof summary>[0]): void {
-    $("legend")!.innerHTML = legend(meta);
-    $("summary")!.innerHTML = summary(meta, settings.get().functionWords);
-    $("foot")!.innerHTML = footer(meta);
-    const box = $<HTMLInputElement>("function-words")!;
-    box.addEventListener("change", () =>
-      settings.set({ functionWords: box.checked }),
-    );
-    const off = settings.subscribe(({ functionWords }) => {
-      const list = $("ranks");
-      if (!list || !list.isConnected) return off();
-      box.checked = functionWords;
-      list.innerHTML = ranks(meta, functionWords);
-      $("rings")!.innerHTML = rings(meta, functionWords);
-    });
-  }
-
-  let current: Route = { kind: "index" };
   function render(r: Route): void {
     current = r;
     const mine = ++token;
@@ -120,9 +147,11 @@ export function startApp(): void {
     else if (r.kind === "notfound") {
       title("Not found");
       shown = null;
+      leavePage();
       dataset.set(null);
       nav.innerHTML = "";
       main.innerHTML = notFoundPage();
+      focusHeading();
     } else void showDict(r, mine);
   }
 
