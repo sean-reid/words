@@ -166,6 +166,29 @@ export function clampView(v: View): View {
   return { x: CENTRE + dx * f, y: CENTRE + dy * f, z };
 }
 
+// The view that frames every point with a margin, never zoomed out past home.
+export function fitView(
+  pts: [number, number][],
+  w: number,
+  h: number,
+  margin = 0.7,
+): View {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const [x, y] of pts) {
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+  }
+  const base = baseScale(w, h);
+  const zx = (margin * w) / (Math.max(x1 - x0, 1e-6) * base);
+  const zy = (margin * h) / (Math.max(y1 - y0, 1e-6) * base);
+  return clampView({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: Math.min(zx, zy) });
+}
+
 export function toScreen(
   v: View,
   w: number,

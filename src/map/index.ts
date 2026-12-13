@@ -5,6 +5,7 @@ import {
   baseScale,
   buildGrid,
   clampView,
+  fitView,
   homeView,
   idsInRect,
   nearest,
@@ -39,6 +40,7 @@ export interface MapOptions {
 export interface MapView {
   select(id: number | null): void;
   focus(id: number): void;
+  showPath(ids: number[] | null): void;
   setOptions(o: MapOptions): void;
   onPick(cb: (id: number | null) => void): void;
   resize(): void;
@@ -73,6 +75,7 @@ export function createMap(
   let options: MapOptions = { ...opts };
   let view: View = homeView();
   let selected = -1;
+  let path: number[] | null = null;
   let width = 0;
   let height = 0;
   let dpr = 1;
@@ -210,6 +213,8 @@ export function createMap(
     );
     for (const c of captions) ctx.fillText(c.text, c.left, c.y);
 
+    if (path) drawPath(k);
+
     ctx.textAlign = "center";
     ctx.lineJoin = "round";
     ctx.strokeStyle = css.paper;
@@ -217,6 +222,7 @@ export function createMap(
     const fontPlain = `${size}px ${css.serif}`;
     let shown = 0;
     let visible = 0;
+    const onPath = path && new Set(path);
     const budget = labelBudget(width, height, view.z);
     const label = (id: number, font: string, fill: string, lift: number) => {
       const text = wordOf(id);
@@ -247,7 +253,12 @@ export function createMap(
     const consider = (id: number): boolean => {
       if (wordOf(id).length < 3) return false;
       visible++;
-      if (id !== selected && label(id, fontPlain, css.ink, 0)) shown++;
+      if (
+        id !== selected &&
+        !onPath?.has(id) &&
+        label(id, fontPlain, css.ink, 0)
+      )
+        shown++;
       return shown >= budget || visible >= 1500;
     };
     const onScreen = (id: number) => {
@@ -278,6 +289,18 @@ export function createMap(
         if (consider(id)) break;
       }
     }
+    if (path) {
+      for (const id of path) {
+        if (id !== selected) {
+          label(
+            id,
+            `italic 600 ${compact ? 12 : 14}px ${css.serif}`,
+            css.accent,
+            10,
+          );
+        }
+      }
+    }
     if (selected >= 0)
       label(
         selected,
@@ -285,6 +308,29 @@ export function createMap(
         css.accent,
         18,
       );
+  }
+
+  function drawPath(k: number) {
+    if (!path) return;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.strokeStyle = theme.css.accent;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    path.forEach((id, i) => {
+      const x = sx(id, k);
+      const y = sy(id, k);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.fillStyle = theme.css.paper;
+    for (const id of path) {
+      ctx.beginPath();
+      ctx.arc(sx(id, k), sy(id, k), 4.5, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.stroke();
+    }
   }
 
   function resize() {
@@ -310,15 +356,9 @@ export function createMap(
     anim = 0;
   };
 
-  function focus(id: number) {
-    if (destroyed || !(id >= 0 && id < n) || !width) return;
+  function animateTo(to: View) {
     stopAnim();
     const from = view;
-    const to = clampView({
-      x: data.xy[2 * id]! / U16,
-      y: data.xy[2 * id + 1]! / U16,
-      z: Math.max(from.z, 5),
-    });
     const reduce = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
@@ -334,6 +374,37 @@ export function createMap(
       anim = t < 1 ? requestAnimationFrame(step) : 0;
     };
     anim = requestAnimationFrame(step);
+  }
+
+  function focus(id: number) {
+    if (destroyed || !(id >= 0 && id < n) || !width) return;
+    animateTo(
+      clampView({
+        x: data.xy[2 * id]! / U16,
+        y: data.xy[2 * id + 1]! / U16,
+        z: Math.max(view.z, 5),
+      }),
+    );
+  }
+
+  function showPath(ids: number[] | null) {
+    if (destroyed) return;
+    const valid = ids?.filter((i) => i >= 0 && i < n) ?? [];
+    path = valid.length > 1 ? valid : null;
+    schedule();
+    if (!path || !width) return;
+    const k = baseScale(width, height) * view.z;
+    const inView = path.every((id) => {
+      const x = sx(id, k);
+      const y = sy(id, k);
+      return x >= 0 && y >= 0 && x <= width && y <= height;
+    });
+    if (inView) return;
+    const pts = path.map((id): [number, number] => [
+      data.xy[2 * id]! / U16,
+      data.xy[2 * id + 1]! / U16,
+    ]);
+    animateTo(fitView(pts, width, height));
   }
 
   function select(id: number | null) {
@@ -422,6 +493,7 @@ export function createMap(
   return {
     select,
     focus,
+    showPath,
     setOptions(o) {
       if (destroyed) return;
       options = { ...options, ...o };

@@ -33,9 +33,6 @@
   --grey-2: #726f6a;
   --grey-3: #9d9a93;
   --grey-4: #726f6a;
-  --grey-100: var(--shade);
-  --grey-300: var(--rule);
-  --grey-600: var(--ink-soft);
   --serif: "Words Serif", Georgia, serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
 }
@@ -499,4 +496,32 @@ footer p {
     width: 5rem;
     height: 5rem;
   }
+}
+
+#path-section[hidden] {
+  display: none;
+}
+
+ol.ranks a {
+  text-decoration: none;
+}
+
+ol.ranks a:hover {
+  text-decoration: underline;
+}
+
+@media (pointer: coarse) {
+  ol.ranks a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+.maperr {
+  position: absolute;
+  left: 2rem;
+  right: 2rem;
+  bottom: 0.8rem;
+  margin: 0;
 }

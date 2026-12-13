@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { decodeGraph, decodeLayout, decodeWords } from "../../src/data/format";
+import { shortestPath } from "../../src/graph/path";
 import { mapData } from "./fixtures/data-dir";
+import { lineShare, scan, type Pt } from "./fixtures/pixels";
 
 const out = join(mapData, "mini");
 const dev = "http://127.0.0.1:5174";
@@ -22,7 +24,6 @@ interface Size {
   w: number;
   h: number;
 }
-type Pt = [number, number];
 
 // Screen position of a node in the home view.
 const home = ({ w, h }: Size, id: number): Pt => {
@@ -36,34 +37,6 @@ const neighbours = (id: number) => [
   ...graph.outAdj.subarray(graph.outOff[id]!, graph.outOff[id + 1]!),
   ...graph.inAdj.subarray(graph.inOff[id]!, graph.inOff[id + 1]!),
 ];
-
-// Runs `body` over the decoded pixels of a page screenshot, inside the page.
-async function scan<A, T>(
-  page: Page,
-  body: (d: Uint8ClampedArray, w: number, h: number, arg: A) => T,
-  arg: A,
-): Promise<T> {
-  const b64 = (await page.screenshot()).toString("base64");
-  return page.evaluate(
-    async ({ b64, src, arg }) => {
-      const img = await createImageBitmap(
-        await (await fetch(`data:image/png;base64,${b64}`)).blob(),
-      );
-      const c = new OffscreenCanvas(img.width, img.height);
-      const g = c.getContext("2d")!;
-      g.drawImage(img, 0, 0);
-      const { data } = g.getImageData(0, 0, img.width, img.height);
-      return new Function(
-        "d",
-        "w",
-        "h",
-        "arg",
-        `return (${src})(d, w, h, arg)`,
-      )(data, img.width, img.height, arg);
-    },
-    { b64, src: body.toString(), arg },
-  );
-}
 
 // Accent (#b3301b) blended over paper stays clearly redder than green and blue.
 const accentIn = (page: Page, centre: Pt, radius: number) =>
@@ -92,36 +65,6 @@ const inkCount = (page: Page) =>
       return n;
     },
     null,
-  );
-
-// Share of points along the segments that have an accent-tinted pixel within one pixel.
-const lineShare = (page: Page, segs: [Pt, Pt][]) =>
-  scan(
-    page,
-    (d, w, h, s) => {
-      let hit = 0;
-      let all = 0;
-      for (const [a, b] of s) {
-        for (let t = 0.35; t <= 0.85; t += 0.05) {
-          const px = Math.round(a[0] + (b[0] - a[0]) * t);
-          const py = Math.round(a[1] + (b[1] - a[1]) * t);
-          all++;
-          let found = false;
-          for (let dy = -1; dy <= 1 && !found; dy++) {
-            for (let dx = -1; dx <= 1 && !found; dx++) {
-              const x = px + dx;
-              const y = py + dy;
-              if (x < 0 || y < 0 || x >= w || y >= h) continue;
-              const i = 4 * (y * w + x);
-              found = d[i]! - d[i + 1]! > 25 && d[i]! - d[i + 2]! > 25;
-            }
-          }
-          if (found) hit++;
-        }
-      }
-      return hit / all;
-    },
-    segs,
   );
 
 const open = async (page: Page) => {
@@ -181,6 +124,62 @@ test.describe("map", () => {
       await page.screenshot({ path: info.outputPath(`map-${w}.png`) });
     });
   }
+
+  for (const [w, h] of sizes) {
+    test(`draws a path in the accent colour and clears it at ${w}px`, async ({
+      page,
+    }, info) => {
+      await page.setViewportSize({ width: w, height: h });
+      await open(page);
+      const route = shortestPath(
+        graph,
+        words.find("light"),
+        words.find("moon"),
+      );
+      expect(route!.length).toBeGreaterThan(2);
+      const segs = route!
+        .slice(1)
+        .map((id, i): [Pt, Pt] => [
+          home({ w, h }, route![i]!),
+          home({ w, h }, id),
+        ]);
+      expect(await lineShare(page, segs)).toBe(0);
+
+      await page.evaluate((ids) => window.demo.map.showPath(ids), route!);
+      await expect.poll(() => lineShare(page, segs)).toBeGreaterThan(0.9);
+      await page.screenshot({ path: info.outputPath(`path-${w}.png`) });
+
+      await page.evaluate(() => window.demo.map.showPath(null));
+      await expect.poll(() => lineShare(page, segs)).toBe(0);
+    });
+  }
+
+  test("a path through a hidden function word still draws its node", async ({
+    page,
+  }) => {
+    const size = { w: 768, h: 1024 };
+    await page.setViewportSize({ width: size.w, height: size.h });
+    await page.goto("/map.html?d=mini&hide=1");
+    await page.waitForSelector("html[data-ready]");
+    const sky = words.find("sky");
+    const at = home(size, sky);
+    expect(await accentIn(page, at, 6)).toBe(0);
+    const ids = ["star", "sky", "moon"].map((w) => words.find(w));
+    await page.evaluate((i) => window.demo.map.showPath(i), ids);
+    await expect.poll(() => accentIn(page, at, 6)).toBeGreaterThan(8);
+  });
+
+  test("a path with fewer than two real nodes draws nothing", async ({
+    page,
+  }) => {
+    const size = { w: 768, h: 1024 };
+    await page.setViewportSize({ width: size.w, height: size.h });
+    await open(page);
+    const moon = words.find("moon");
+    await page.evaluate((i) => window.demo.map.showPath([i, 99999, -1]), moon);
+    await page.waitForTimeout(150);
+    expect(await accentIn(page, home(size, moon), 9)).toBe(0);
+  });
 
   test("a selected node without neighbours still gets its ring", async ({
     page,

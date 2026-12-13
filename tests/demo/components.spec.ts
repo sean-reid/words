@@ -107,3 +107,82 @@ test("touch targets are at least 44px", async ({ page }) => {
     expect(box.height, sel).toBeGreaterThanOrEqual(44);
   }
 });
+
+test("the word view states the map cap with the real neighbour count", async ({
+  page,
+}) => {
+  await page.goto("/demo/sun?cap=3");
+  await expect(page.locator("#word .ws-cap")).toHaveText(
+    "The map shows 3 of 5 neighbours.",
+  );
+  await page.goto("/demo/sun");
+  await expect(page.locator("#word .ws-cap")).toHaveCount(0);
+});
+
+test.describe("long neighbour lists", () => {
+  const defined = (page: import("@playwright/test").Page) =>
+    page.locator("#word .ws-cols > div").first();
+  const links = (page: import("@playwright/test").Page) =>
+    defined(page).locator(".ws-words a");
+
+  test("more adds 200 links and stops at the top 2,000", async ({ page }) => {
+    await page.goto("/?lists=2500,500");
+    await expect(links(page)).toHaveCount(18);
+    const more = defined(page).locator(".ws-more");
+    await expect(more).toHaveText("and 2,482 more");
+    await more.click();
+    await expect(links(page)).toHaveCount(218);
+    await expect(more).toHaveText("and 2,282 more");
+    for (let i = 0; i < 9; i++) {
+      await expect(more).toBeVisible();
+      await more.click();
+    }
+    await expect(links(page)).toHaveCount(2000);
+    await expect(defined(page).locator(".ws-more")).toHaveCount(0);
+    await expect(defined(page).locator(".ws-words")).toContainText(
+      "Top 2,000 by PageRank shown.",
+    );
+  });
+
+  test("a list of 500 ends with no note and no button", async ({ page }) => {
+    await page.goto("/?lists=2500,500");
+    const helps = page.locator("#word .ws-cols > div").nth(1);
+    const more = helps.locator(".ws-more");
+    await expect(more).toHaveText("and 482 more");
+    await more.click();
+    await more.click();
+    await expect(helps.locator(".ws-words a")).toHaveCount(418);
+    await more.click();
+    await expect(helps.locator(".ws-words a")).toHaveCount(500);
+    await expect(helps.locator(".ws-more")).toHaveCount(0);
+    await expect(helps.locator(".ws-words")).not.toContainText("Top");
+  });
+
+  test("with function words hidden the count is of the rest", async ({
+    page,
+  }) => {
+    await page.goto("/?lists=2500,500&hide=1");
+    await expect(links(page)).toHaveCount(18);
+    await expect(defined(page).locator(".ws-more")).toHaveText(
+      "and 1,982 more",
+    );
+    await expect(defined(page).locator(".ws-words")).not.toContainText("w5,");
+    const text = await defined(page).locator(".ws-words").innerText();
+    expect(text).not.toMatch(/\bw(5|10|15)\b/);
+  });
+
+  test("the more button keeps keyboard focus while it is used", async ({
+    page,
+  }) => {
+    await page.goto("/?lists=2500,500");
+    const more = defined(page).locator(".ws-more");
+    await more.focus();
+    await page.keyboard.press("Enter");
+    await expect(links(page)).toHaveCount(218);
+    await expect(more).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(links(page)).toHaveCount(418);
+    await expect(more).toBeFocused();
+    await expect(more).toHaveText("and 2,082 more");
+  });
+});

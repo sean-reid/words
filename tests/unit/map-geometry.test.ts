@@ -5,6 +5,7 @@ import {
   buildGrid,
   idsInRect,
   clampView,
+  fitView,
   homeView,
   nearest,
   panBy,
@@ -227,5 +228,60 @@ describe("view transform", () => {
     const [sx, sy] = toScreen(p, w, h, 0.5, 0.5);
     expect(sx).toBeCloseTo(w / 2 + 50, 6);
     expect(sy).toBeCloseTo(h / 2 - 20, 6);
+  });
+});
+
+describe("fitView", () => {
+  it("centres the points and zooms until they fill the margin", () => {
+    const v = fitView(
+      [
+        [0.4, 0.45],
+        [0.6, 0.55],
+      ],
+      800,
+      800,
+    );
+    expect(v.x).toBeCloseTo(0.5);
+    expect(v.y).toBeCloseTo(0.5);
+    const k = baseScale(800, 800) * v.z;
+    expect(0.2 * k).toBeCloseTo(0.7 * 800, 0);
+  });
+
+  it("is limited by the longer side on a wide map", () => {
+    const v = fitView(
+      [
+        [0.45, 0.45],
+        [0.55, 0.5],
+      ],
+      1200,
+      400,
+    );
+    expect(0.1 * baseScale(1200, 400) * v.z).toBeLessThanOrEqual(0.7 * 1200);
+    expect(0.05 * baseScale(1200, 400) * v.z).toBeLessThanOrEqual(
+      0.7 * 400 + 1,
+    );
+  });
+
+  it("never zooms out past home or in past the limit", () => {
+    expect(
+      fitView(
+        [
+          [0, 0],
+          [1, 1],
+        ],
+        800,
+        800,
+      ).z,
+    ).toBe(1);
+    expect(
+      fitView(
+        [
+          [0.5, 0.5],
+          [0.5, 0.5],
+        ],
+        800,
+        800,
+      ).z,
+    ).toBe(MAX_ZOOM);
   });
 });

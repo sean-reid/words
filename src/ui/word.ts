@@ -1,15 +1,20 @@
-import { neighbours } from "../graph/neighbours";
+import { type Neighbours, neighbours } from "../graph/neighbours";
 import { describe } from "../graph/describe";
+import { capNote } from "../map/neighbourhood";
 import { type Dataset, dictHref, link, plainClick } from "./context";
 
 export interface WordContext {
   data: Dataset;
   id: number;
   hideFunctionWords: boolean;
+  nb?: Neighbours;
+  cap?: number;
   onClose?(): void;
 }
 
 const SHOWN = 18;
+const STEP = 200;
+const LIMIT = 2000;
 const FUNCTION_WORD = 8;
 
 function numbered(text: string): DocumentFragment {
@@ -27,36 +32,41 @@ function numbered(text: string): DocumentFragment {
   return frag;
 }
 
+const count = (n: number) => n.toLocaleString("en-US");
+
 function column(title: string, ids: number[], data: Dataset): HTMLElement {
   const col = document.createElement("div");
   const h = document.createElement("h2");
   h.textContent = title;
   const p = document.createElement("p");
   p.className = "ws-words";
-  let expanded = false;
-  const paint = () => {
-    const shown = expanded ? ids : ids.slice(0, SHOWN);
-    const nodes: (Node | string)[] = [];
-    shown.forEach((id, i) => {
-      if (i > 0) nodes.push(", ");
-      nodes.push(link(data.dict, data.words.word(id)));
-    });
-    const rest = ids.length - shown.length;
-    if (rest > 0) {
-      const more = document.createElement("button");
-      more.type = "button";
-      more.className = "ws-more";
-      more.append("and ", numbered(rest.toLocaleString("en-US")), " more");
-      more.addEventListener("click", () => {
-        expanded = true;
-        paint();
-      });
-      nodes.push(" ", more);
+  const tail = document.createElement("span");
+  const more = document.createElement("button");
+  more.type = "button";
+  more.className = "ws-more";
+  let shown = 0;
+  const reveal = (to: number) => {
+    const frag = document.createDocumentFragment();
+    for (; shown < to; shown++) {
+      if (shown > 0) frag.append(", ");
+      frag.append(link(data.dict, data.words.word(ids[shown]!)));
     }
-    if (nodes.length === 0) nodes.push("None.");
-    p.replaceChildren(...nodes);
+    p.insertBefore(frag, tail);
+    const rest = ids.length - shown;
+    if (rest <= 0) tail.replaceChildren();
+    else if (shown >= LIMIT) {
+      tail.replaceChildren(` Top ${count(LIMIT)} by PageRank shown.`);
+    } else {
+      more.replaceChildren("and ", numbered(count(rest)), " more");
+      if (more.parentNode !== tail) tail.replaceChildren(" ", more);
+    }
   };
-  paint();
+  more.addEventListener("click", () =>
+    reveal(Math.min(ids.length, LIMIT, shown + STEP)),
+  );
+  p.append(tail);
+  if (ids.length === 0) p.prepend("None.");
+  else reveal(Math.min(ids.length, SHOWN));
   col.append(h, p);
   return col;
 }
@@ -64,7 +74,7 @@ function column(title: string, ids: number[], data: Dataset): HTMLElement {
 export function renderWord(el: HTMLElement, ctx: WordContext): void {
   const { data, id } = ctx;
   const { words, graph, metrics, dict } = data;
-  const nb = neighbours(graph, metrics, id);
+  const nb = ctx.nb ?? neighbours(graph, metrics, id);
   const keep = (ids: number[]) =>
     ctx.hideFunctionWords
       ? ids.filter((v) => !(metrics.flags[v]! & FUNCTION_WORD))
@@ -81,6 +91,7 @@ export function renderWord(el: HTMLElement, ctx: WordContext): void {
   });
 
   const h1 = document.createElement("h1");
+  h1.tabIndex = -1;
   h1.textContent = words.word(id);
   const lede = document.createElement("p");
   lede.className = "ws-lede";
@@ -93,6 +104,13 @@ export function renderWord(el: HTMLElement, ctx: WordContext): void {
       }),
     ),
   );
+  const note = capNote(
+    nb.defined.length + nb.helps.length - nb.mutual.length,
+    ctx.cap,
+  );
+  const cap = document.createElement("p");
+  cap.className = "ws-cap";
+  if (note) cap.append(numbered(note));
   const cols = document.createElement("div");
   cols.className = "ws-cols";
   cols.append(
@@ -101,5 +119,30 @@ export function renderWord(el: HTMLElement, ctx: WordContext): void {
   );
 
   el.classList.add("ws-word");
-  el.replaceChildren(close, h1, lede, cols);
+  el.replaceChildren(close, h1, lede, ...(note ? [cap] : []), cols);
+}
+
+export function renderMissing(
+  el: HTMLElement,
+  dict: string,
+  word: string,
+  onClose?: () => void,
+): void {
+  const close = document.createElement("a");
+  close.className = "ws-close";
+  close.href = dictHref(dict);
+  close.textContent = "Close";
+  close.addEventListener("click", (e) => {
+    if (!onClose || !plainClick(e)) return;
+    e.preventDefault();
+    onClose();
+  });
+  const h1 = document.createElement("h1");
+  h1.tabIndex = -1;
+  h1.textContent = word;
+  const line = document.createElement("p");
+  line.className = "ws-lede";
+  line.textContent = "That word is not in this dictionary.";
+  el.classList.add("ws-word");
+  el.replaceChildren(close, h1, line);
 }

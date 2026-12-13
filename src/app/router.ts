@@ -69,10 +69,20 @@ export function shouldIntercept(
 
 export interface Router {
   navigate(path: string, replace?: boolean): void;
+  // Goes back when the previous entry is `path`, otherwise replaces the current entry.
+  leave(path: string): void;
 }
 
-export function startRouter(onRoute: (route: Route) => void): Router {
-  const show = () => onRoute(parseRoute(location.pathname));
+interface Entry {
+  prev: string | null;
+}
+
+export type Cause = "load" | "pop" | "nav";
+
+export function startRouter(
+  onRoute: (route: Route, cause: Cause) => void,
+): Router {
+  const show = (cause: Cause) => onRoute(parseRoute(location.pathname), cause);
   document.addEventListener("click", (e) => {
     const a = (e.target as Element | null)?.closest?.("a[href]");
     if (!(a instanceof HTMLAnchorElement)) return;
@@ -81,13 +91,27 @@ export function startRouter(onRoute: (route: Route) => void): Router {
     const url = new URL(a.href);
     navigate(url.pathname + url.search + url.hash);
   });
-  addEventListener("popstate", show);
+  let back = false;
+  addEventListener("popstate", () => {
+    show(back ? "nav" : "pop");
+    back = false;
+  });
+  const prevOf = (): string | null =>
+    (history.state as Entry | null)?.prev ?? null;
   function navigate(path: string, replace = false): void {
     if (path === location.pathname + location.search + location.hash) return;
-    if (replace) history.replaceState(null, "", path);
-    else history.pushState(null, "", path);
-    show();
+    if (replace)
+      history.replaceState({ prev: prevOf() } satisfies Entry, "", path);
+    else
+      history.pushState({ prev: location.pathname } satisfies Entry, "", path);
+    show("nav");
   }
-  show();
-  return { navigate };
+  function leave(path: string): void {
+    if (prevOf() === path) {
+      back = true;
+      history.back();
+    } else navigate(path, true);
+  }
+  show("load");
+  return { navigate, leave };
 }

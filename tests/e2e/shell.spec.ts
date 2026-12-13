@@ -84,7 +84,7 @@ test("touch targets are at least 44px", async ({ page }) => {
 
 test("the function-word toggle changes Most used", async ({ page }) => {
   await page.goto(DICT);
-  const items = page.locator("#ranks li span:first-child");
+  const items = page.locator("#ranks li a");
   await expect(items.first()).toBeVisible();
   const before = await items.allTextContents();
   expect(before).not.toContain("of");

@@ -1,4 +1,5 @@
 import type { Meta } from "./data";
+import { wordHref } from "../ui/context";
 import { esc, num, plural } from "./html";
 
 export const BAND_NAMES = [
@@ -19,13 +20,17 @@ export function legend(meta: Meta): string {
 const section = (title: string, body: string): string =>
   `<section><h2>${title}</h2>${body}</section>`;
 
-const list = (words: string[]): string => esc(words.join(", "));
+const wordLink = (dict: string, word: string): string =>
+  `<a href="${esc(wordHref(dict, word))}">${esc(word)}</a>`;
+
+const list = (dict: string, words: string[]): string =>
+  words.map((w) => wordLink(dict, w)).join(", ");
 
 export function ranks(meta: Meta, functionWords: boolean): string {
   const top = functionWords ? meta.top_used : meta.content.top_used;
   return top
     .slice(0, 12)
-    .map(([w, k]) => `<li><span>${esc(w)}</span>${num(k)}</li>`)
+    .map(([w, k]) => `<li>${wordLink(meta.id, w)}${num(k)}</li>`)
     .join("");
 }
 
@@ -35,7 +40,7 @@ export function rings(meta: Meta, functionWords: boolean): string {
     : meta.content.largest_cliques;
   return cliques
     .slice(0, 6)
-    .map((c) => `<li>${list(c)}</li>`)
+    .map((c) => `<li>${list(meta.id, c)}</li>`)
     .join("");
 }
 

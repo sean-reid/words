@@ -1,14 +1,15 @@
-import { createLoader, type Meta, type Progress } from "./data";
+import { createLoader, type Dataset, type Meta, type Progress } from "./data";
 import {
   dictPage,
   errorPage,
+  mapError,
   indexPage,
   loadingPage,
   notFoundPage,
   shortName,
   tabs,
 } from "./pages";
-import { type Route, startRouter } from "./router";
+import { type Cause, type Route, startRouter } from "./router";
 import { dataset, route as routeStore, settings } from "./state";
 import { footer, legend, ranks, rings, summary } from "./summary";
 
@@ -25,17 +26,35 @@ export function startApp(): void {
   let token = 0;
   let page = 0;
   let unsubscribe: (() => void) | undefined;
+  let stopExplorer: (() => void) | undefined;
   let current: Route = { kind: "index" };
+  let cause: Cause = "load";
+  const search = $<HTMLInputElement>("search")!;
+
+  const lockSearch = (reason: string | null) => {
+    search.disabled = reason !== null;
+    search.placeholder = reason ?? "Find a word";
+    search.title = reason ?? "";
+    if (reason !== null) search.value = "";
+  };
+  lockSearch("Open a dictionary to search");
 
   const title = (...parts: string[]) =>
     (document.title = [...parts, "words"].join(" · "));
 
-  const focusHeading = () =>
-    main.querySelector("h1")?.focus({ preventScroll: true });
+  const focusHeading = () => {
+    if (cause === "pop") return;
+    main.querySelector<HTMLElement>("#word h1, h1")?.focus({
+      preventScroll: true,
+    });
+  };
 
   function leavePage(): number {
     unsubscribe?.();
     unsubscribe = undefined;
+    stopExplorer?.();
+    stopExplorer = undefined;
+    lockSearch("Open a dictionary to search");
     return ++page;
   }
 
@@ -45,7 +64,7 @@ export function startApp(): void {
     main.innerHTML = errorPage(what);
     main
       .querySelector("[data-retry]")
-      ?.addEventListener("click", () => render(current));
+      ?.addEventListener("click", () => render(current, "nav"));
   }
 
   async function showIndex(mine: number): Promise<void> {
@@ -86,6 +105,8 @@ export function startApp(): void {
 
   async function load(id: string, mine: number): Promise<void> {
     try {
+      const explorer = import("./explorer");
+      explorer.catch(() => {});
       const meta = await loader.meta(id);
       if (mine !== page) return;
       mountSummary(meta);
@@ -98,8 +119,42 @@ export function startApp(): void {
       if (mine !== page) return;
       progress.textContent = "";
       dataset.set(data);
+      await attach(data, mine, () => explorer);
     } catch {
       if (mine === page) fail("this dictionary");
+    }
+  }
+
+  async function attach(
+    data: Dataset,
+    mine: number,
+    chunk: () => Promise<typeof import("./explorer")>,
+  ): Promise<void> {
+    const map = $("map")!;
+    try {
+      const { mountExplorer } = await chunk();
+      if (mine !== page) return;
+      stopExplorer = mountExplorer(
+        {
+          map,
+          word: $("word")!,
+          path: $("path")!,
+          search,
+          navigate: (path) => router.navigate(path),
+          leave: (path) => router.leave(path),
+          route: routeStore,
+          settings,
+        },
+        data,
+      );
+      lockSearch(null);
+    } catch {
+      if (mine !== page) return;
+      map.innerHTML = mapError();
+      map.querySelector("[data-retry]")?.addEventListener("click", () => {
+        map.replaceChildren();
+        void attach(data, mine, () => import("./explorer"));
+      });
     }
   }
 
@@ -136,8 +191,9 @@ export function startApp(): void {
     }
   }
 
-  function render(r: Route): void {
+  function render(r: Route, why: Cause): void {
     current = r;
+    cause = why;
     const mine = ++token;
     routeStore.set(r);
     if (r.kind === "index" || r.kind === "notfound" || r.dict !== shown) {
@@ -155,5 +211,5 @@ export function startApp(): void {
     } else void showDict(r, mine);
   }
 
-  startRouter(render);
+  const router = startRouter(render);
 }

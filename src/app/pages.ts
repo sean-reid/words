@@ -43,7 +43,7 @@ export function indexPage(
 }
 
 export function dictPage(d: DictSummary): string {
-  return `<div class="dict"><div class="mapwrap"><div id="map"><div class="progress" id="progress" role="status"></div></div><div class="legend" id="legend"></div></div><aside><div id="word"></div><h1 tabindex="-1">${esc(d.name)}</h1><p class="lede">${LEDE}</p><div id="summary"></div><div id="foot"></div></aside></div>`;
+  return `<div class="dict"><div class="mapwrap"><div id="map"><div class="progress" id="progress" role="status"></div></div><div class="legend" id="legend"></div></div><aside><div id="word"></div><section id="path-section" hidden><h2>Shortest path</h2><div id="path"></div></section><h1 tabindex="-1">${esc(d.name)}</h1><p class="lede">${LEDE}</p><div id="summary"></div><div id="foot"></div></aside></div>`;
 }
 
 export const notFoundPage = (): string =>
@@ -54,3 +54,6 @@ export const loadingPage = (): string =>
 
 export const errorPage = (what: string): string =>
   `<div class="plain"><p class="retry" role="alert">Could not load ${esc(what)}. <button type="button" data-retry>Retry</button></p></div>`;
+
+export const mapError = (): string =>
+  `<p class="retry maperr" role="alert">Could not load the map. <button type="button" data-retry>Retry</button></p>`;
