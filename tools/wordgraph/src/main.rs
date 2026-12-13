@@ -29,6 +29,7 @@ fn main() -> anyhow::Result<()> {
         "wordnet" => (source::wordnet::parse(input)?, Vec::new()),
         "wiktionary-en" => source::wiktionary::parse(input)?,
         "toki-pona" => (source::toki_pona::parse(input)?, Vec::new()),
+        "shuowen" => (source::shuowen::parse(input)?.entries, Vec::new()),
         other => bail!("no parser for {other}"),
     };
     eprintln!("parse: {} entries in {:.1?}", entries.len(), t.elapsed());

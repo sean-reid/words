@@ -1,5 +1,6 @@
-use crate::language::{ENGLISH, Language, TOKI_PONA};
+use crate::language::{ENGLISH, Language, SHUOWEN, TOKI_PONA};
 
+pub mod shuowen;
 pub mod toki_pona;
 pub mod webster;
 pub mod wiktionary;
@@ -50,5 +51,12 @@ pub const SOURCES: &[Info] = &[
         name: "lipu Linku, toki pona definitions",
         url: "https://github.com/lipu-linku/sona",
         licence: "CC BY-SA 4.0",
+    },
+    Info {
+        lang: &SHUOWEN,
+        id: "shuowen",
+        name: "Shuowen Jiezi (說文解字)",
+        url: "https://github.com/shuowenjiezi/shuowen",
+        licence: "Apache-2.0 (text public domain)",
     },
 ];
