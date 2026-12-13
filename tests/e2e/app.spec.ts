@@ -348,24 +348,73 @@ test("a path between two words is listed and drawn on the map", async ({
   await expect(chain).toContainText("moon");
 });
 
-test("picking another word keeps the path and the view", async ({ page }) => {
-  await open(page);
+const pickPath = async (page: Page, from: string, to: string) => {
   const inputs = page.locator("#path input[type=search]");
-  await inputs.nth(0).fill("light");
-  await page.locator("#path .ws-suggest li", { hasText: "light" }).click();
-  await inputs.nth(1).fill("moon");
-  await page.locator("#path .ws-suggest li", { hasText: "moon" }).click();
+  await inputs.nth(0).fill(from);
+  await page.locator("#path .ws-suggest li", { hasText: from }).click();
+  await inputs.nth(1).fill(to);
+  await page.locator("#path .ws-suggest li", { hasText: to }).click();
+};
+
+test("a map click keeps the path and the view", async ({ page }) => {
+  const map = await open(page);
+  await pickPath(page, "light", "moon");
   const route: [string, string][] = [
     ["light", "star"],
     ["star", "moon"],
   ];
   await expect.poll(() => shareAlong(page, route)).toBeGreaterThan(0.9);
+  await map.scrollIntoViewIfNeeded();
+  const box = (await map.boundingBox())!;
+  await page.mouse.click(...onPage(box, "sun"));
+  await expect(wordHeading(page)).toHaveText("sun");
+  await page.waitForTimeout(800);
+  expect(await shareAlong(page, route)).toBeGreaterThan(0.9);
+});
+
+test("a path from a word to itself draws nothing and does not stop focus", async ({
+  page,
+}) => {
+  const map = await open(page);
+  const quiet = await mapAccent(page);
+  await pickPath(page, "sun", "sun");
+  await expect(page.locator("#path .ws-result")).toContainText("sun");
+  await page.waitForTimeout(300);
+  expect(await mapAccent(page)).toBeLessThan(quiet + 5);
+  const search = page.locator("#search");
+  await search.fill("moon");
+  await search.press("Enter");
+  await expect(wordHeading(page)).toHaveText("moon");
+  await map.scrollIntoViewIfNeeded();
+  const box = (await map.boundingBox())!;
+  const centre = {
+    x: box.x + box.width / 2 - 25,
+    y: box.y + box.height / 2 - 25,
+    width: 50,
+    height: 50,
+  };
+  await expect.poll(() => accentPixels(page, centre)).toBeGreaterThan(8);
+});
+
+test("a search focuses the map on the word while a path shows", async ({
+  page,
+}) => {
+  const map = await open(page);
+  await pickPath(page, "light", "moon");
+  await expect.poll(() => mapAccent(page)).toBeGreaterThan(100);
   const search = page.locator("#search");
   await search.fill("sun");
   await search.press("Enter");
   await expect(wordHeading(page)).toHaveText("sun");
-  await page.waitForTimeout(800);
-  expect(await shareAlong(page, route)).toBeGreaterThan(0.9);
+  await map.scrollIntoViewIfNeeded();
+  const box = (await map.boundingBox())!;
+  const centre = {
+    x: box.x + box.width / 2 - 25,
+    y: box.y + box.height / 2 - 25,
+    width: 50,
+    height: 50,
+  };
+  await expect.poll(() => accentPixels(page, centre)).toBeGreaterThan(8);
 });
 
 test("a click on the map selects without moving the view", async ({ page }) => {
@@ -378,15 +427,77 @@ test("a click on the map selects without moving the view", async ({ page }) => {
   await expect.poll(() => shareAlong(page, next)).toBeGreaterThan(0.5);
 });
 
-test("closing the word replaces the history entry", async ({ page }) => {
-  await open(page, `${DICT}/moon`);
-  const length = await page.evaluate(() => history.length);
+const history = (page: Page) =>
+  page.evaluate(() => ({
+    length: window.history.length,
+    path: location.pathname,
+  }));
+
+const via = (page: Page, word: string) =>
+  page
+    .locator("#search")
+    .fill(word)
+    .then(() => page.keyboard.press("Enter"));
+
+test("Close goes back when the previous entry is the dictionary", async ({
+  page,
+}) => {
+  await page.goto("about:blank");
+  await open(page);
+  await via(page, "moon");
+  await expect(page).toHaveURL(`${DICT}/moon`);
+  const before = await history(page);
   await page.locator("#word .ws-close").click();
   await expect(page).toHaveURL(DICT);
-  expect(await page.evaluate(() => history.length)).toBe(length);
-  await page.locator("#search").fill("sun");
-  await page.locator("#search").press("Enter");
-  await page.mouse.click(2, 2);
+  await expect(page.locator("#word")).toBeEmpty();
+  expect((await history(page)).length).toBe(before.length);
+  await page.goBack();
+  await expect(page).toHaveURL("about:blank");
+});
+
+test("Close replaces the entry when the previous one is another word", async ({
+  page,
+}) => {
+  await open(page);
+  await via(page, "sun");
+  await expect(page).toHaveURL(`${DICT}/sun`);
+  await via(page, "moon");
+  await expect(page).toHaveURL(`${DICT}/moon`);
+  const before = await history(page);
+  await page.locator("#word .ws-close").click();
+  await expect(page).toHaveURL(DICT);
+  expect((await history(page)).length).toBe(before.length);
+  await page.goBack();
+  await expect(page).toHaveURL(`${DICT}/sun`);
+  await expect(wordHeading(page)).toHaveText("sun");
+});
+
+test("an empty click inside the map closes the word the same way", async ({
+  page,
+}) => {
+  await page.goto("about:blank");
+  const map = await open(page);
+  const box = (await map.boundingBox())!;
+  await page.mouse.click(...onPage(box, "moon"));
+  await expect(page).toHaveURL(`${DICT}/moon`);
+  const before = await history(page);
+  await page.mouse.click(box.x + 4, box.y + 4);
+  await expect(page).toHaveURL(DICT);
+  expect((await history(page)).length).toBe(before.length);
+  await page.goBack();
+  await expect(page).toHaveURL("about:blank");
+
+  await open(page);
+  await via(page, "sun");
+  await expect(page).toHaveURL(`${DICT}/sun`);
+  await via(page, "moon");
+  await expect(page).toHaveURL(`${DICT}/moon`);
+  const mid = await history(page);
+  const again = (await page.locator("#map").boundingBox())!;
+  await page.mouse.click(again.x + 4, again.y + 4);
+  await expect(page).toHaveURL(DICT);
+  expect((await history(page)).length).toBe(mid.length);
+  await page.goBack();
   await expect(page).toHaveURL(`${DICT}/sun`);
 });
 

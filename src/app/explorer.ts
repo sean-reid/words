@@ -4,7 +4,8 @@ import { dictHref, wordHref } from "../ui/context";
 import { attachPath } from "../ui/path";
 import { attachSearch } from "../ui/search";
 import { renderMissing, renderWord } from "../ui/word";
-import { type Neighbours, neighbours } from "../graph/neighbours";
+import { memo } from "../graph/memo";
+import { neighbours } from "../graph/neighbours";
 import type { Dataset } from "./data";
 import type { Route } from "./router";
 import type { Store } from "./state";
@@ -14,7 +15,8 @@ export interface Host {
   word: HTMLElement;
   path: HTMLElement;
   search: HTMLInputElement;
-  navigate(path: string, replace?: boolean): void;
+  navigate(path: string): void;
+  leave(path: string): void;
   route: Store<Route>;
   settings: Store<{ functionWords: boolean }>;
 }
@@ -80,19 +82,15 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
   }
 
   let viaMap = false;
-  let pathActive = false;
   const reveal = () => {
     if (host.word.getBoundingClientRect().top > innerHeight - 48) {
       host.word.scrollIntoView({ block: "start" });
     }
   };
-  const go = (
-    path: string,
-    o: { replace?: boolean; viaMap?: boolean; reveal?: boolean } = {},
-  ) => {
+  const go = (path: string, o: { viaMap?: boolean; reveal?: boolean } = {}) => {
     viaMap = !!o.viaMap;
     try {
-      host.navigate(path, o.replace);
+      host.navigate(path);
     } finally {
       viaMap = false;
     }
@@ -100,17 +98,14 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
   };
   map?.onPick((id) =>
     id === null
-      ? go(dictHref(dict), { replace: true, viaMap: true })
+      ? host.leave(dictHref(dict))
       : go(wordHref(dict, data.words.word(id)), { viaMap: true, reveal: true }),
   );
 
   const section = host.path.closest("section");
   const finder = attachPath(host.path, {
     data: ui,
-    onPath: (ids) => {
-      pathActive = ids !== null;
-      map?.showPath(ids);
-    },
+    onPath: (ids) => map?.showPath(ids),
   });
   onExit(() => {
     finder.destroy();
@@ -124,15 +119,9 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
     }),
   );
 
-  const cache = new Map<number, Neighbours>();
-  const neighboursOf = (id: number): Neighbours => {
-    let nb = cache.get(id);
-    if (nb) cache.delete(id);
-    else nb = neighbours(data.graph, data.metrics, id);
-    cache.set(id, nb);
-    if (cache.size > CACHED) cache.delete(cache.keys().next().value!);
-    return nb;
-  };
+  const neighboursOf = memo(CACHED, (id: number) =>
+    neighbours(data.graph, data.metrics, id),
+  );
 
   let shown = -2;
   const paint = () => {
@@ -146,7 +135,7 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
       shown = -1;
       return;
     }
-    const close = () => host.navigate(dictHref(dict), true);
+    const close = () => host.leave(dictHref(dict));
     const id = data.words.find(r.word);
     if (id < 0) {
       renderMissing(host.word, dict, r.word, close);
@@ -161,7 +150,7 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
     }
     if (id !== shown) {
       map?.select(id < 0 ? null : id);
-      if (id >= 0 && !viaMap && !pathActive) map?.focus(id);
+      if (id >= 0 && !viaMap) map?.focus(id);
     }
     shown = id;
   };

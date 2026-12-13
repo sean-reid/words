@@ -69,6 +69,12 @@ export function shouldIntercept(
 
 export interface Router {
   navigate(path: string, replace?: boolean): void;
+  // Goes back when the previous entry is `path`, otherwise replaces the current entry.
+  leave(path: string): void;
+}
+
+interface Entry {
+  prev: string | null;
 }
 
 export type Cause = "load" | "pop" | "nav";
@@ -85,13 +91,27 @@ export function startRouter(
     const url = new URL(a.href);
     navigate(url.pathname + url.search + url.hash);
   });
-  addEventListener("popstate", () => show("pop"));
+  let back = false;
+  addEventListener("popstate", () => {
+    show(back ? "nav" : "pop");
+    back = false;
+  });
+  const prevOf = (): string | null =>
+    (history.state as Entry | null)?.prev ?? null;
   function navigate(path: string, replace = false): void {
     if (path === location.pathname + location.search + location.hash) return;
-    if (replace) history.replaceState(null, "", path);
-    else history.pushState(null, "", path);
+    if (replace)
+      history.replaceState({ prev: prevOf() } satisfies Entry, "", path);
+    else
+      history.pushState({ prev: location.pathname } satisfies Entry, "", path);
     show("nav");
   }
+  function leave(path: string): void {
+    if (prevOf() === path) {
+      back = true;
+      history.back();
+    } else navigate(path, true);
+  }
   show("load");
-  return { navigate };
+  return { navigate, leave };
 }
