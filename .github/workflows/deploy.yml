@@ -19,12 +19,39 @@ env:
   CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || '860e267e26cbf52bdca301d114b3c203' }}
 
 jobs:
-  deploy:
+  tip:
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.head_repository.full_name == github.repository)
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    outputs:
+      current: ${{ steps.tip.outputs.current }}
+    steps:
+      - id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ -z "$tip" ]; then
+            echo "::error::could not read the tip of main"
+            exit 1
+          fi
+          if [ "$tip" = "$SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::main is at $tip, not $SHA; the ci run for $tip deploys it"
+          fi
+
+  deploy:
+    needs: tip
+    if: >-
+      always() &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       needs.tip.outputs.current == 'true')
     runs-on: ubuntu-latest
     environment:
       name: production
@@ -33,38 +60,20 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      - name: skip a commit main has moved past
-        id: tip
-        env:
-          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-        run: |
-          tip=$(git ls-remote origin refs/heads/main | cut -f1)
-          if [ "$tip" = "$SHA" ]; then
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::main is at $tip, not $SHA; its own ci run will deploy it"
-          fi
-      - if: steps.tip.outputs.deploy == 'true'
-        uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-      - if: steps.tip.outputs.deploy == 'true'
-        run: npm ci
+      - run: npm ci
       - name: require the deploy token
-        if: steps.tip.outputs.deploy == 'true'
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
             echo "::error::CLOUDFLARE_API_TOKEN is not set in Actions secrets"
             exit 1
           fi
-      - if: steps.tip.outputs.deploy == 'true'
-        run: npm run build
-      - if: steps.tip.outputs.deploy == 'true'
-        run: npx wrangler deploy
+      - run: npm run build
+      - run: npx wrangler deploy
       - name: smoke
-        if: steps.tip.outputs.deploy == 'true'
         run: |
           curl -fsS --retry 5 --retry-all-errors --retry-delay 5 https://words.seanre.id/ | grep -qi words
           curl -fsS --retry 5 --retry-all-errors --retry-delay 5 https://words.seanre.id/api/health | grep -q '"ok":true'
