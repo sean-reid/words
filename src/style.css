@@ -21,6 +21,7 @@
 }
 
 :root {
+  --magnifier: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='8.5' cy='8.5' r='5.5' fill='none' stroke='black' stroke-width='1.6'/%3E%3Cpath d='M12.7 12.7L18 18' stroke='black' stroke-width='1.6'/%3E%3C/svg%3E");
   color-scheme: light;
   --paper: #f4efe6;
   --ink: #1b1a17;
@@ -186,7 +187,7 @@ header {
 #picker-panel {
   position: absolute;
   z-index: 10;
-  top: calc(100% - 4px);
+  top: 100%;
   left: 0;
   width: 24rem;
   max-width: calc(100vw - 2rem);
@@ -210,6 +211,12 @@ header {
   list-style: none;
   margin: 0;
   padding: 0;
+}
+
+.pen {
+  text-transform: none;
+  letter-spacing: 0;
+  opacity: 0.75;
 }
 
 .pgroup {
@@ -550,8 +557,44 @@ footer p {
   }
 
   #search {
-    flex: 1 1 5rem;
-    min-width: 5rem;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 369px) {
+  #search {
+    flex: none;
+    width: 44px;
+    padding: 0;
+    border-bottom: 0;
+    background: currentColor;
+    -webkit-mask: var(--magnifier) center / 20px no-repeat;
+    mask: var(--magnifier) center / 20px no-repeat;
+    cursor: pointer;
+  }
+
+  #search:disabled {
+    opacity: 0.4;
+  }
+
+  #search:not(:focus)::placeholder {
+    color: transparent;
+  }
+
+  #search:focus {
+    position: absolute;
+    z-index: 20;
+    top: 11px;
+    left: 1.1rem;
+    right: 1.1rem;
+    width: auto;
+    padding: 0 0.1rem;
+    background: var(--paper);
+    -webkit-mask: none;
+    mask: none;
+    border-bottom: 1px solid var(--ink);
+    cursor: text;
   }
 }
 
