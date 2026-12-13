@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.0](https://github.com/sean-reid/words/compare/words-v0.1.0...words-v0.2.0) (2026-12-13)
+
+
+### Features
+
+* **wordgraph:** add the Shuowen Jiezi ([#23](https://github.com/sean-reid/words/issues/23)) ([0f47796](https://github.com/sean-reid/words/commit/0f47796a99daac4045cde7eb1a4144aa156bae81))
+* **wordgraph:** add Toki Pona and per-language matching ([#21](https://github.com/sean-reid/words/issues/21)) ([0a858ff](https://github.com/sean-reid/words/commit/0a858ff61cd925025fc99baaa816b8a57849bd08))
+
+
+### Bug Fixes
+
+* **app:** keep each dictionary link on one line on phones ([#25](https://github.com/sean-reid/words/issues/25)) ([e5c50be](https://github.com/sean-reid/words/commit/e5c50be5d3b1197d62c969b432b92a1bacb289b3))
+* **worker:** name the cache outcome on data responses ([#24](https://github.com/sean-reid/words/issues/24)) ([6ae9f3d](https://github.com/sean-reid/words/commit/6ae9f3d2f45b323b98446150adeaf120cdc3bcde))
+
 ## 0.1.0 (2026-12-13)
 
 
