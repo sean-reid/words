@@ -45,6 +45,24 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
 
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/wordgraph
+      - run: npm ci
+      - run: cargo build --release --locked --manifest-path tools/wordgraph/Cargo.toml
+      - run: tools/wordgraph/target/release/wordgraph webster-1913 tools/wordgraph/tests/fixtures/webster-mini.txt "$RUNNER_TEMP/format"
+      - run: npx vitest run tests/unit/format.test.ts
+        env:
+          WORDGRAPH_OUT: ${{ runner.temp }}/format
+
   e2e:
     runs-on: ubuntu-latest
     needs: web
