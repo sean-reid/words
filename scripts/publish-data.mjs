@@ -80,7 +80,7 @@ export async function publishDict(
       throw new Error(
         `${f.file} sha256 ${got} does not match meta ${f.sha256}`,
       );
-    return { name: f.file, path, size: bytes.length };
+    return { name: f.file, path, size: bytes.length, bytes };
   });
   const metaPath = join(dir, "meta.json");
   uploads.push({
@@ -95,7 +95,7 @@ export async function publishDict(
       let { path, size } = u;
       let encoding;
       if (gzipped(u.name)) {
-        const packed = gzipSync(readFileSync(path), { level: 9 });
+        const packed = gzipSync(u.bytes, { level: 9 });
         if (packed.length < size) {
           path = join(scratch, u.name);
           writeFileSync(path, packed);
