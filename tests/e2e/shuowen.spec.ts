@@ -122,6 +122,8 @@ test("Han headings are not slanted and the page is marked Traditional Chinese", 
   });
   expect(style.style).toBe("italic");
   expect(style.synthesis).not.toContain("style");
+  expect(style.synthesis).toContain("small-caps");
+  expect(style.synthesis).toContain("weight");
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hant");
   await page.screenshot({ path: `${SHOTS}/han-${info.project.name}.png` });
   await page.goto("/webster-1913/sun");

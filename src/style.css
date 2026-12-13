@@ -35,7 +35,7 @@
   --grey-4: #726f6a;
   --serif: "Words Serif", Georgia, serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
-  font-synthesis: weight;
+  font-synthesis: weight small-caps;
 }
 
 @media (prefers-color-scheme: dark) {
