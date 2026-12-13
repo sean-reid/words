@@ -14,9 +14,11 @@ pub fn words<'a>(text: &'a str, elisions: &[&str]) -> Vec<Token<'a>> {
             continue;
         }
         starts_sentence |= text[gap_from..s].contains(BREAKS);
+        let word = unelided(seg, elisions);
         out.push(Token {
-            word: unelided(seg, elisions),
+            word,
             starts_sentence,
+            span: (s + seg.len() - word.len(), s + seg.len()),
         });
         starts_sentence = false;
         gap_from = s + seg.len();
@@ -45,6 +47,7 @@ pub fn chars(text: &str) -> Vec<Token<'_>> {
             out.push(Token {
                 word: &text[s..s + c.len_utf8()],
                 starts_sentence,
+                span: (s, s + c.len_utf8()),
             });
             starts_sentence = false;
         } else if BREAKS.contains(&c) {

@@ -1,4 +1,5 @@
 mod backbone;
+mod definitions;
 mod embed;
 mod graph;
 mod language;
@@ -50,8 +51,8 @@ fn main() -> anyhow::Result<()> {
     }
     let t = Instant::now();
     eprintln!("language: {}", info.lang.code);
-    let (g, report) = graph::Graph::build(&entries, &forms, info.lang);
-    let g = g.sorted();
+    let (g, report, defs) = graph::Graph::build_with_definitions(&entries, &forms, info.lang);
+    let (g, defs) = g.sorted_with(defs);
     eprintln!(
         "graph: {} nodes, {} edges in {:.1?}",
         g.n(),
@@ -63,5 +64,5 @@ fn main() -> anyhow::Result<()> {
     }
     std::fs::create_dir_all(outdir)?;
     let structure = structure.map(|refs| output::resolve_structure(&entries, &refs, &g.words));
-    output::run(&g, &report, info, outdir, structure.as_deref())
+    output::run(&g, &report, info, outdir, structure.as_deref(), &defs)
 }

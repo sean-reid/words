@@ -88,10 +88,7 @@ fn build(mut chars: Vec<Character>) -> Shuowen {
         }
         out.structure.push(split.refs);
         out.texts.push(split.texts);
-        out.entries.push(Entry {
-            headwords,
-            text: split.gloss,
-        });
+        out.entries.push(Entry::new(headwords, split.gloss));
     }
     out
 }

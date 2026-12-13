@@ -1,4 +1,4 @@
-use super::Entry;
+use super::{Entry, Sense};
 use anyhow::Context;
 use std::path::Path;
 
@@ -23,8 +23,12 @@ fn parse_text(text: &str) -> Vec<Entry> {
         .windows(2)
         .map(|w| {
             let headwords = split_headwords(lines[w[0]]);
-            let text = definition_text(&lines[w[0] + 1..w[1]]);
-            Entry { headwords, text }
+            let (text, senses) = definition_text(&lines[w[0] + 1..w[1]]);
+            Entry {
+                headwords,
+                text,
+                senses,
+            }
         })
         .collect()
 }
@@ -91,7 +95,11 @@ fn is_sense_start(p: &str) -> bool {
     digits > 0 && p[digits..].starts_with(". ")
 }
 
-fn definition_text(lines: &[&str]) -> String {
+/// Marks the start of a sense in the text `clean` filters.
+const MARK: char = '\u{1}';
+
+/// The cleaned definition and its senses, one per kept paragraph, without their list numbers.
+fn definition_text(lines: &[&str]) -> (String, Vec<Sense>) {
     let paras = paragraphs(lines);
     let mut out = String::new();
     for p in paras.iter().skip(1) {
@@ -100,6 +108,7 @@ fn definition_text(lines: &[&str]) -> String {
         if !keep {
             continue;
         }
+        out.push(MARK);
         for l in p {
             if l.trim_start().starts_with("--") {
                 break;
@@ -129,9 +138,42 @@ fn definition_text(lines: &[&str]) -> String {
             }
             (None, None) => joined.split_once(' ').map_or("", |(_, r)| r),
         };
+        out.push(MARK);
         out.push_str(after);
     }
-    clean(&out)
+    split_senses(&clean(&out))
+}
+
+fn split_senses(marked: &str) -> (String, Vec<Sense>) {
+    let mut text = String::with_capacity(marked.len());
+    let mut starts = Vec::new();
+    for c in marked.chars() {
+        if c == MARK {
+            starts.push(text.len());
+        } else {
+            text.push(c);
+        }
+    }
+    let senses = starts
+        .iter()
+        .zip(starts.iter().skip(1).chain([&text.len()]))
+        .filter_map(|(&from, &to)| {
+            let part = &text[from..to];
+            let body = part.trim_start();
+            let digits = body.chars().take_while(char::is_ascii_digit).count();
+            let body = match body[digits..].strip_prefix(". ") {
+                Some(rest) if digits > 0 => rest.trim_start(),
+                _ => body,
+            };
+            let start = to - body.len();
+            let end = start + body.trim_end().len();
+            (end > start).then_some(Sense {
+                pos: None,
+                range: start..end,
+            })
+        })
+        .collect();
+    (text, senses)
 }
 
 /// Whether a line closes the definition sentence; quotations and citations follow on later lines.
@@ -162,6 +204,12 @@ fn clean(s: &str) -> String {
     let mut in_quote = false;
     let mut prev = ' ';
     for c in s.chars() {
+        if c == MARK {
+            if depth_sq == 0 && !in_quote {
+                out.push(c);
+            }
+            continue;
+        }
         let opens = matches!(prev, ' ' | '(' | ';' | ',' | ':');
         prev = c;
         match c {
@@ -178,7 +226,7 @@ fn clean(s: &str) -> String {
         .and_then(|a| text[a..].find(')').map(|b| (a, a + b)))
     {
         let inner = text[a + 1..b].to_string();
-        let keep = if is_label(&inner) {
+        let keep = if is_label(&inner.replace(MARK, "")) {
             " ".to_string()
         } else {
             format!(" {inner} ")
@@ -207,6 +255,39 @@ mod tests {
         assert!(e[1].text.contains("A property of light."));
         assert!(!e[1].text.contains("Obs"));
         assert!(!e[1].text.contains("Not a definition"));
+    }
+
+    #[test]
+    fn splits_numbered_paragraphs_into_senses_without_their_numbers() {
+        let e = parse_text(SAMPLE);
+        let shown = |e: &Entry| -> Vec<String> {
+            e.senses
+                .iter()
+                .map(|s| e.text[s.range.clone()].to_string())
+                .collect()
+        };
+        assert_eq!(
+            shown(&e[0]),
+            [
+                "Toward the back or rear; backward.  Chaucer.",
+                "Behind; in the rear."
+            ]
+        );
+        assert_eq!(shown(&e[1]), ["A property of light."]);
+    }
+
+    #[test]
+    fn the_sense_marks_do_not_change_the_text() {
+        let e = parse_text(SAMPLE);
+        assert!(e.iter().all(|e| !e.text.contains('\u{1}')));
+        for marked in [
+            "\u{1}1. One (a) \u{1}2. Two (Mus.) b ",
+            "\u{1}1. One (a \u{1}2. b) c [x \u{1}y] \"q \u{1}r\" s ",
+            "\u{1}1. A (Mar. \u{1}Law) b ",
+        ] {
+            let plain = marked.replace(MARK, "");
+            assert_eq!(split_senses(&clean(marked)).0, clean(&plain));
+        }
     }
 
     #[test]

@@ -1,6 +1,7 @@
+use crate::definitions::{self, Definitions};
 use crate::language::Language;
 use crate::lemma::Lemmatizer;
-use crate::source::Entry;
+use crate::source::{Entry, Sense};
 use std::collections::{HashMap, HashSet};
 
 /// A directed graph in compressed sparse rows both ways. An edge u -> v means u is used in v's definition.
@@ -60,7 +61,13 @@ impl Graph {
     }
 
     /// The same graph with ids renumbered to the byte-wise order of the words.
+    #[cfg(test)]
     pub fn sorted(&self) -> Graph {
+        self.sorted_with(Vec::new()).0
+    }
+
+    /// `sorted`, renumbering the nodes `defs` link to as well.
+    pub fn sorted_with(&self, mut defs: Definitions) -> (Graph, Definitions) {
         let mut order: Vec<u32> = (0..self.n() as u32).collect();
         order.sort_unstable_by(|&a, &b| {
             self.words[a as usize]
@@ -71,6 +78,16 @@ impl Graph {
         for (new, &old) in order.iter().enumerate() {
             fwd[old as usize] = new as u32;
         }
+        if !defs.is_empty() {
+            let mut moved: Definitions = order
+                .iter()
+                .map(|&o| std::mem::take(&mut defs[o as usize]))
+                .collect();
+            for link in moved.iter_mut().flatten().flat_map(|s| &mut s.links) {
+                link.node = fwd[link.node as usize];
+            }
+            defs = moved;
+        }
         let edges = (0..self.n())
             .flat_map(|u| self.out(u).iter().map(move |&v| (u, v)))
             .map(|(u, v)| (fwd[u], fwd[v as usize]))
@@ -80,15 +97,27 @@ impl Graph {
             .map(|&o| self.words[o as usize].clone())
             .collect();
         let self_loop = order.iter().map(|&o| self.self_loop[o as usize]).collect();
-        Graph::from_edges(words, edges, self_loop)
+        (Graph::from_edges(words, edges, self_loop), defs)
     }
 
     /// `forms` are (form, base) pairs the source lists for its own inflections and variants.
+    #[cfg(test)]
     pub fn build(
         entries: &[Entry],
         forms: &[(String, String)],
         lang: &Language,
     ) -> (Graph, BuildReport) {
+        let (g, report, _) = Self::build_with_definitions(entries, forms, lang);
+        (g, report)
+    }
+
+    /// `build`, also returning each node's senses with the links its text makes: a link points at the
+    /// node an edge into this one came from, and is left out for a function word or the node itself.
+    pub fn build_with_definitions(
+        entries: &[Entry],
+        forms: &[(String, String)],
+        lang: &Language,
+    ) -> (Graph, BuildReport, Definitions) {
         let lowercase: HashSet<&str> = entries
             .iter()
             .flat_map(|e| &e.headwords)
@@ -98,6 +127,7 @@ impl Graph {
         let mut index: HashMap<String, u32> = HashMap::new();
         let mut words: Vec<String> = Vec::new();
         let mut texts: Vec<String> = Vec::new();
+        let mut parts: Vec<Vec<Sense>> = Vec::new();
         let mut skipped = 0;
         for e in entries {
             let usable: Vec<String> = e
@@ -113,12 +143,18 @@ impl Graph {
             let id = *index.entry(primary.clone()).or_insert_with(|| {
                 words.push(primary.clone());
                 texts.push(String::new());
+                parts.push(Vec::new());
                 (words.len() - 1) as u32
             });
             for v in &usable[1..] {
                 index.entry(v.clone()).or_insert(id);
             }
             let t = &mut texts[id as usize];
+            let base = t.len();
+            parts[id as usize].extend(e.senses.iter().map(|s| Sense {
+                pos: s.pos.clone(),
+                range: base + s.range.start..base + s.range.end,
+            }));
             t.push_str(&e.text);
             t.push('\n');
         }
@@ -131,11 +167,14 @@ impl Graph {
         let lem = Lemmatizer::new(&index, lang)
             .with_forms(forms)
             .with_usage(texts.iter().map(String::as_str));
+        let stop = lang.flags(&words);
+        let mut definitions: Definitions = Vec::with_capacity(words.len());
         let mut edges = Vec::new();
         let mut self_loop = vec![false; words.len()];
         let mut unresolved: HashMap<String, usize> = HashMap::new();
         let (mut total, mut resolved) = (0, 0);
         for (v, text) in texts.iter().enumerate() {
+            let mut hits = Vec::new();
             for tok in lem.tokens(text) {
                 total += 1;
                 match lem.resolve(&tok) {
@@ -146,10 +185,14 @@ impl Graph {
                     Some(u) => {
                         resolved += 1;
                         edges.push((u, v as u32));
+                        if !stop[u as usize] {
+                            hits.push((tok.span.0, tok.span.1, u));
+                        }
                     }
                     None => *unresolved.entry(tok.word.to_lowercase()).or_default() += 1,
                 }
             }
+            definitions.push(definitions::senses(text, &parts[v], &hits));
         }
         let capitalised: Vec<usize> = (0..words.len())
             .filter(|&u| words[u].chars().any(char::is_uppercase))
@@ -171,7 +214,11 @@ impl Graph {
             capitalised_nodes: capitalised.len(),
             capitalised_used,
         };
-        (Graph::from_edges(words, edges, self_loop), report)
+        (
+            Graph::from_edges(words, edges, self_loop),
+            report,
+            definitions,
+        )
     }
 }
 
@@ -253,30 +300,12 @@ mod tests {
     #[test]
     fn builds_edges_from_definitions() {
         let entries = vec![
-            Entry {
-                headwords: vec!["dog".into()],
-                text: "A domestic animal that barks.".into(),
-            },
-            Entry {
-                headwords: vec!["animal".into()],
-                text: "A living thing.".into(),
-            },
-            Entry {
-                headwords: vec!["bark".into()],
-                text: "The sound a dog makes.".into(),
-            },
-            Entry {
-                headwords: vec!["a".into()],
-                text: "An article.".into(),
-            },
-            Entry {
-                headwords: vec!["sound".into(), "sounde".into()],
-                text: "Noise.".into(),
-            },
-            Entry {
-                headwords: vec!["a per se".into()],
-                text: "Nonesuch.".into(),
-            },
+            Entry::new(vec!["dog".into()], "A domestic animal that barks.".into()),
+            Entry::new(vec!["animal".into()], "A living thing.".into()),
+            Entry::new(vec!["bark".into()], "The sound a dog makes.".into()),
+            Entry::new(vec!["a".into()], "An article.".into()),
+            Entry::new(vec!["sound".into(), "sounde".into()], "Noise.".into()),
+            Entry::new(vec!["a per se".into()], "Nonesuch.".into()),
         ];
         let (g, r) = Graph::build(&entries, &[], &ENGLISH);
         assert_eq!(g.n(), 5);
@@ -290,10 +319,7 @@ mod tests {
     }
 
     fn entry(h: &[&str], text: &str) -> Entry {
-        Entry {
-            headwords: h.iter().map(|s| s.to_string()).collect(),
-            text: text.into(),
-        }
+        Entry::new(h.iter().map(|s| s.to_string()).collect(), text.into())
     }
 
     #[test]

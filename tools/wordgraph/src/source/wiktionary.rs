@@ -1,4 +1,4 @@
-use super::{Entry, Forms};
+use super::{Entry, Forms, Sense as Part};
 use crate::language::Language;
 use anyhow::Context;
 use serde::Deserialize;
@@ -142,6 +142,8 @@ fn absorb(scan: &mut Scan, line: Line, code: &str, entry_forms: bool, capital_na
         return;
     }
     let mut text = String::new();
+    let mut senses = Vec::new();
+    let pos = Some(line.pos.clone()).filter(|p| !p.is_empty());
     for sense in &line.senses {
         let target = sense
             .form_of
@@ -165,6 +167,10 @@ fn absorb(scan: &mut Scan, line: Line, code: &str, entry_forms: bool, capital_na
             continue;
         }
         for g in &sense.glosses {
+            senses.push(Part {
+                pos: pos.clone(),
+                range: text.len()..text.len() + g.len(),
+            });
             text.push_str(g);
             text.push('\n');
         }
@@ -183,6 +189,7 @@ fn absorb(scan: &mut Scan, line: Line, code: &str, entry_forms: bool, capital_na
     scan.entries.push(Entry {
         headwords: vec![line.word],
         text,
+        senses,
     });
 }
 
@@ -427,10 +434,7 @@ mod tests {
 
     #[test]
     fn french_elision_links_a_gloss_to_the_elided_headword() {
-        let entry = |w: &str, text: &str| Entry {
-            headwords: vec![w.to_string()],
-            text: text.to_string(),
-        };
+        let entry = |w: &str, text: &str| Entry::new(vec![w.to_string()], text.to_string());
         let entries = [
             entry("accueil", "Lieu d\u{2019}accueil de l'homme."),
             entry("homme", "Être humain."),
