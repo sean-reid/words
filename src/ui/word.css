@@ -164,6 +164,12 @@
   font-size: 0.85em;
   color: var(--ink-soft);
 }
+.ws-def a {
+  text-decoration-color: var(--ink-soft);
+}
+.ws-def a:hover {
+  text-decoration-color: currentColor;
+}
 .ws-pos {
   font-variant: small-caps;
   letter-spacing: 0.03em;
