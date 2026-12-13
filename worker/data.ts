@@ -146,7 +146,13 @@ export async function handleData(
   if (plain) {
     const cached = await caches.default.match(cacheKey);
     const hit = cached && revive(cached, wantsGzip);
-    if (hit) return hit;
+    if (hit) {
+      hit.headers.set(
+        DIAGNOSTIC,
+        diagnostic("hit", h, cached.headers.get(MARKER) === STORED),
+      );
+      return hit;
+    }
   }
 
   let range: ByteRange | undefined;
@@ -222,8 +228,15 @@ export async function handleData(
   ctx.waitUntil(
     caches.default.put(cacheKey, new Response(kept, cacheInit(init))),
   );
-  return new Response(served, init);
+  const response = new Response(served, init);
+  response.headers.set(DIAGNOSTIC, diagnostic("miss", h, false));
+  return response;
 }
+
+const DIAGNOSTIC = "x-words-cache";
+
+const diagnostic = (outcome: string, h: Headers, marked: boolean) =>
+  `${outcome}; marked=${marked}; ae=${h.get("accept-encoding") ?? ""}`;
 
 const MARKER = "x-words-encoding";
 const TYPE = "x-words-type";
