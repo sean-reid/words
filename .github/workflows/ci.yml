@@ -76,6 +76,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: tools/wordgraph
+      - name: build the wordgraph tool
+        run: cargo build --release --locked --manifest-path tools/wordgraph/Cargo.toml
+        timeout-minutes: 15
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test
         env:
