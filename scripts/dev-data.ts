@@ -42,6 +42,7 @@ export function devData(root: string): Plugin {
         }
         const ext = file.slice(file.lastIndexOf(".") + 1);
         res.setHeader("content-type", TYPES[ext] ?? "application/octet-stream");
+        if (ext === "bin") res.setHeader("content-encoding", "gzip");
         res.setHeader("content-length", String(statSync(file).size));
         const stream = createReadStream(file);
         stream.on("error", () => res.destroy());
