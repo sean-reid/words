@@ -1,4 +1,5 @@
 import { BANDS } from "./geometry";
+import { NEIGHBOURHOOD_CAP } from "./neighbourhood";
 
 export type Rgb = [number, number, number];
 
@@ -164,27 +165,31 @@ export function createRenderer(
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
-  // Vertex layout of the flat buffer: the selected node, then its neighbours, then line endpoints.
+  // Flat buffer layout: the selected node, then its neighbours, then line endpoints.
+  const scratch = new Float32Array(2 * (1 + 3 * NEIGHBOURHOOD_CAP));
+  gl.bindBuffer(gl.ARRAY_BUFFER, flatBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, scratch.byteLength, gl.DYNAMIC_DRAW);
+  let selected = false;
   let nbCount = 0;
   const setNeighbourhood: Renderer["setNeighbourhood"] = (sel, nbs) => {
-    if (sel < 0 || !nbs) {
-      nbCount = 0;
-      return;
-    }
-    nbCount = nbs.length;
-    const out = new Float32Array(2 * (1 + 3 * nbCount));
+    selected = sel >= 0;
+    nbCount = 0;
+    if (!selected) return;
+    const list = nbs ?? [];
+    nbCount = Math.min(list.length, NEIGHBOURHOOD_CAP);
     const put = (slot: number, id: number) => {
-      out[2 * slot] = data.xy[2 * id]! / 65535;
-      out[2 * slot + 1] = data.xy[2 * id + 1]! / 65535;
+      scratch[2 * slot] = data.xy[2 * id]! / 65535;
+      scratch[2 * slot + 1] = data.xy[2 * id + 1]! / 65535;
     };
     put(0, sel);
-    nbs.forEach((id, i) => {
+    for (let i = 0; i < nbCount; i++) {
+      const id = list[i]!;
       put(1 + i, id);
       put(1 + nbCount + 2 * i, sel);
       put(2 + nbCount + 2 * i, id);
-    });
+    }
     gl.bindBuffer(gl.ARRAY_BUFFER, flatBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, out, gl.DYNAMIC_DRAW);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, scratch, 0, 2 * (1 + 3 * nbCount));
   };
 
   const FIELD_ALPHA = [0.9, 0.75, 0.6, 0.4, 0.6];
@@ -230,21 +235,24 @@ export function createRenderer(
     gl.bindVertexArray(fieldVao);
     gl.drawArrays(gl.POINTS, 0, data.n);
 
-    if (nbCount > 0) {
+    if (selected) {
       gl.useProgram(flat);
       gl.uniform2fv(loc(flat, "u_centre"), centre);
       gl.uniform2fv(loc(flat, "u_scale"), scale);
       gl.bindVertexArray(flatVao);
       const [ar, ag, ab] = f.palette.accent;
       const lineA = Math.min(0.5, Math.max(0.1, 2.5 / Math.sqrt(nbCount)));
-      gl.uniform1f(loc(flat, "u_shape"), 0);
-      gl.uniform1f(loc(flat, "u_size"), 1);
-      gl.uniform4f(loc(flat, "u_color"), ar, ag, ab, lineA);
-      gl.drawArrays(gl.LINES, 1 + nbCount, 2 * nbCount);
-      gl.uniform1f(loc(flat, "u_shape"), 1);
-      gl.uniform1f(loc(flat, "u_size"), 3.4 * f.dpr);
+      if (nbCount > 0) {
+        gl.uniform1f(loc(flat, "u_shape"), 0);
+        gl.uniform1f(loc(flat, "u_size"), 1);
+        gl.uniform4f(loc(flat, "u_color"), ar, ag, ab, lineA);
+        gl.drawArrays(gl.LINES, 1 + nbCount, 2 * nbCount);
+        gl.uniform1f(loc(flat, "u_shape"), 1);
+        gl.uniform1f(loc(flat, "u_size"), 3.4 * f.dpr);
+        gl.uniform4f(loc(flat, "u_color"), ar, ag, ab, 0.9);
+        gl.drawArrays(gl.POINTS, 1, nbCount);
+      }
       gl.uniform4f(loc(flat, "u_color"), ar, ag, ab, 0.9);
-      gl.drawArrays(gl.POINTS, 1, nbCount);
       gl.uniform1f(loc(flat, "u_shape"), 2);
       gl.uniform1f(loc(flat, "u_size"), 12 * f.dpr);
       gl.drawArrays(gl.POINTS, 0, 1);
