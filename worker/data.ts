@@ -15,6 +15,8 @@ const notFound = () =>
     { status: 404, headers: { "cache-control": "public, max-age=60" } },
   );
 
+const VERSION = /^\d{4}-\d{2}-\d{2}\.\d+$/;
+
 export function dataKey(pathname: string): string | null {
   let rest: string;
   try {
@@ -23,10 +25,15 @@ export function dataKey(pathname: string): string | null {
     return null;
   }
   if (rest.includes("\\")) return null;
+  if (rest === "latest.json") return rest;
   const segments = rest.split("/");
   if (segments.some((s) => s === "" || s.startsWith("."))) return null;
+  if (segments.length < 3 || !VERSION.test(segments[0] ?? "")) return null;
   return rest;
 }
+
+const cacheControl = (key: string) =>
+  key === "latest.json" ? POINTER : IMMUTABLE;
 
 function contentType(obj: R2Object, key: string): string {
   const stored = obj.httpMetadata?.contentType;
@@ -54,6 +61,32 @@ function rangeInfo(
   return { length, header: `bytes ${start}-${start + length - 1}/${obj.size}` };
 }
 
+function unsatisfiable(header: string, size: number): boolean {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!m || (m[1] === "" && m[2] === "")) return false;
+  if (m[1] === "") return Number(m[2]) === 0 || size === 0;
+  const start = Number(m[1]);
+  if (m[2] !== "" && Number(m[2]) < start) return false;
+  return start >= size;
+}
+
+const rangeNotSatisfiable = (size: number) =>
+  new Response(null, {
+    status: 416,
+    headers: { "content-range": `bytes */${size}` },
+  });
+
+function preconditionStatus(h: Headers, obj: R2Object): 304 | 412 {
+  const ifMatch = h.get("if-match");
+  if (ifMatch !== null && ifMatch.trim() !== "*") {
+    const tags = ifMatch.split(",").map((t) => t.trim().replace(/^W\//, ""));
+    if (!tags.includes(obj.httpEtag)) return 412;
+  }
+  const since = Date.parse(h.get("if-unmodified-since") ?? "");
+  if (!Number.isNaN(since) && obj.uploaded.getTime() > since) return 412;
+  return 304;
+}
+
 export async function handleData(
   request: Request,
   env: DataEnv,
@@ -70,36 +103,60 @@ export async function handleData(
   if (!key) return notFound();
 
   const h = request.headers;
+  const rangeHeader = h.get("range");
   const plain =
     request.method === "GET" &&
-    !h.has("range") &&
+    rangeHeader === null &&
     !h.has("if-none-match") &&
     !h.has("if-modified-since") &&
     !h.has("if-match") &&
     !h.has("if-unmodified-since");
-  const cacheKey = new Request(url.origin + url.pathname);
+  const encoded = key.split("/").map(encodeURIComponent).join("/");
+  const cacheKey = new Request(`${url.origin}/data/${encoded}`);
   if (plain) {
     const cached = await caches.default.match(cacheKey);
     if (cached) return cached;
   }
 
-  const obj = await env.DATA.get(key, { onlyIf: h, range: h });
+  if (rangeHeader !== null) {
+    const head = await env.DATA.head(key);
+    if (!head) return notFound();
+    if (unsatisfiable(rangeHeader, head.size)) {
+      return rangeNotSatisfiable(head.size);
+    }
+  }
+
+  let obj: R2Object | R2ObjectBody | null;
+  try {
+    obj = await env.DATA.get(key, { onlyIf: h, range: h });
+  } catch (err) {
+    if (rangeHeader === null) throw err;
+    const head = await env.DATA.head(key);
+    return head ? rangeNotSatisfiable(head.size) : notFound();
+  }
   if (!obj) return notFound();
+
+  if (!("body" in obj)) {
+    const status = preconditionStatus(h, obj);
+    if (status === 412) return new Response(null, { status });
+    return new Response(null, {
+      status,
+      headers: {
+        etag: obj.httpEtag,
+        "cache-control": cacheControl(key),
+        "last-modified": obj.uploaded.toUTCString(),
+      },
+    });
+  }
 
   const headers = new Headers({
     etag: obj.httpEtag,
     "accept-ranges": "bytes",
-    "cache-control": key === "latest.json" ? POINTER : IMMUTABLE,
+    "cache-control": cacheControl(key),
     "content-type": contentType(obj, key),
     "last-modified": obj.uploaded.toUTCString(),
   });
-
-  if (!("body" in obj)) {
-    const conditional = h.has("if-none-match") || h.has("if-modified-since");
-    return new Response(null, { status: conditional ? 304 : 412, headers });
-  }
-
-  const range = rangeInfo(obj, h.has("range"));
+  const range = rangeInfo(obj, rangeHeader !== null);
   if (range) headers.set("content-range", range.header);
   headers.set("content-length", String(range ? range.length : obj.size));
 
