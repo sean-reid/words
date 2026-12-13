@@ -1,7 +1,8 @@
 use std::fmt::Write;
 
 const SIZE: f64 = 1000.0;
-const DOTS: usize = 2500;
+pub const DOTS: usize = 2500;
+pub const DOT_WIDTH: f64 = 7.0;
 const DOT: &str = "#7d776b";
 const EDGE: i32 = 4;
 const RULE: &str = "#c9c1b1";
@@ -11,7 +12,7 @@ fn at(q: u16) -> i32 {
 }
 
 /// A small map of the layout: the `DOTS` highest-ranked words as dots, with one ellipse around each band but the last, fitted to the extents of that band's points.
-pub fn svg(xy: &[[u16; 2]], band: &[u8], order: &[u32], bands: usize) -> String {
+pub fn svg(xy: &[[u16; 2]], band: &[u8], order: &[u32], bands: usize, dot: f64) -> String {
     let mut lo = vec![[i32::MAX; 2]; bands];
     let mut hi = vec![[i32::MIN; 2]; bands];
     for (p, &b) in xy.iter().zip(band) {
@@ -42,7 +43,7 @@ pub fn svg(xy: &[[u16; 2]], band: &[u8], order: &[u32], bands: usize) -> String 
     out.push_str("</g>");
     let _ = write!(
         out,
-        "<path stroke=\"{DOT}\" stroke-width=\"7\" stroke-linecap=\"round\" d=\""
+        "<path stroke=\"{DOT}\" stroke-width=\"{dot}\" stroke-linecap=\"round\" d=\""
     );
     for &u in order.iter().take(DOTS) {
         let p = xy[u as usize];
@@ -59,7 +60,7 @@ mod tests {
     #[test]
     fn draws_the_top_ranked_dots_and_band_rules() {
         let xy = [[0, 0], [65535, 65535], [32768, 32768]];
-        let s = svg(&xy, &[0, 1, 1], &[2, 0, 1], 2);
+        let s = svg(&xy, &[0, 1, 1], &[2, 0, 1], 2, DOT_WIDTH);
         assert!(s.contains("M500 500h0M0 0h0M1000 1000h0"));
         assert_eq!(s.matches("<ellipse").count(), 1);
     }
@@ -67,7 +68,7 @@ mod tests {
     #[test]
     fn fits_rules_to_an_off_centre_anisotropic_band() {
         let xy = [[10000, 40000], [20000, 60000], [60000, 5000]];
-        let s = svg(&xy, &[0, 0, 1], &[0, 1, 2], 2);
+        let s = svg(&xy, &[0, 0, 1], &[0, 1, 2], 2, DOT_WIDTH);
         assert!(s.contains("<ellipse cx=\"229\" cy=\"763\" rx=\"80\" ry=\"157\"/>"));
     }
 
@@ -79,6 +80,6 @@ mod tests {
             .collect();
         let band = vec![1u8; n];
         let order: Vec<u32> = (0..n as u32).collect();
-        assert!(svg(&xy, &band, &order, 5).len() < 40 * 1024);
+        assert!(svg(&xy, &band, &order, 5, DOT_WIDTH).len() < 40 * 1024);
     }
 }

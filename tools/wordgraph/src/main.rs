@@ -1,12 +1,13 @@
 mod backbone;
 mod embed;
 mod graph;
+mod language;
 mod lemma;
 mod metrics;
 mod output;
 mod rings;
 mod source;
-mod stopwords;
+mod tokenize;
 
 use anyhow::bail;
 use std::path::Path;
@@ -27,6 +28,7 @@ fn main() -> anyhow::Result<()> {
         "webster-1913" => (source::webster::parse(input)?, Vec::new()),
         "wordnet" => (source::wordnet::parse(input)?, Vec::new()),
         "wiktionary-en" => source::wiktionary::parse(input)?,
+        "toki-pona" => (source::toki_pona::parse(input)?, Vec::new()),
         other => bail!("no parser for {other}"),
     };
     eprintln!("parse: {} entries in {:.1?}", entries.len(), t.elapsed());
@@ -38,7 +40,8 @@ fn main() -> anyhow::Result<()> {
         bail!("no entries found in {}{hint}", input.display());
     }
     let t = Instant::now();
-    let (g, report) = graph::Graph::build(&entries, &forms);
+    eprintln!("language: {}", info.lang.code);
+    let (g, report) = graph::Graph::build(&entries, &forms, info.lang);
     let g = g.sorted();
     eprintln!(
         "graph: {} nodes, {} edges in {:.1?}",

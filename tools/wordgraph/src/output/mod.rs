@@ -13,6 +13,17 @@ use std::time::Instant;
 /// The most used words, left out of the layout backbone because they link everything to everything.
 const HUBS: usize = 100;
 
+/// The hub count for `n` words: a twentieth of them, at most `HUBS`.
+fn hub_count(n: usize) -> usize {
+    HUBS.min(n / 20)
+}
+
+/// Thumbnail dot width: thicker as the graph shrinks below 2000 words, up to twice the base width.
+fn dot_width(n: usize) -> f64 {
+    let w = thumb::DOT_WIDTH * (2000.0 / n.max(1) as f64).sqrt();
+    (w.clamp(thumb::DOT_WIDTH, 2.0 * thumb::DOT_WIDTH) * 10.0).round() / 10.0
+}
+
 fn timed<T>(label: &str, f: impl FnOnce() -> T) -> T {
     let t = Instant::now();
     let r = f();
@@ -48,8 +59,10 @@ fn rank_order(pagerank: &[f64]) -> Vec<u32> {
 /// `g` must have its ids in byte-wise word order.
 pub fn run(g: &Graph, report: &BuildReport, info: &Info, outdir: &str) -> anyhow::Result<()> {
     let n = g.n();
-    let a = summary::analyse(g, report);
-    let backbone = timed("backbone", || crate::backbone::sparsify(g, HUBS, 0.5));
+    let a = summary::analyse(g, report, info.lang);
+    let backbone = timed("backbone", || {
+        crate::backbone::sparsify(g, hub_count(n), 0.5)
+    });
     let weights = crate::embed::fuzzy_weights(n, &backbone);
     let params = crate::embed::Params {
         epochs: 400,
@@ -76,6 +89,7 @@ pub fn run(g: &Graph, report: &BuildReport, info: &Info, outdir: &str) -> anyhow
         &a.metrics.band,
         &rank_order(&a.pagerank),
         summary::BANDS,
+        dot_width(n),
     );
     write(outdir, "thumb.svg", svg.as_bytes(), &mut files)?;
 
@@ -97,6 +111,23 @@ pub fn run(g: &Graph, report: &BuildReport, info: &Info, outdir: &str) -> anyhow
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hubs_and_dots_scale_continuously_and_leave_large_graphs_alone() {
+        assert_eq!(hub_count(100), 5);
+        assert_eq!(hub_count(101), 5);
+        assert_eq!(hub_count(178), 8);
+        assert_eq!(hub_count(1999), 99);
+        assert_eq!(hub_count(2000), 100);
+        assert_eq!(hub_count(90_000), 100);
+        assert_eq!(dot_width(100), 14.0);
+        assert_eq!(dot_width(101), 14.0);
+        assert_eq!(dot_width(1999), 7.0);
+        assert_eq!(dot_width(2000), 7.0);
+        assert_eq!(dot_width(90_000), 7.0);
+        assert!(dot_width(1000) > 7.0 && dot_width(1000) < 14.0);
+        assert_eq!(dot_width(178), 14.0);
+    }
 
     #[test]
     fn ranks_descending_with_ties_by_id() {

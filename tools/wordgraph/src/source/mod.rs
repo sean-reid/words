@@ -1,3 +1,6 @@
+use crate::language::{ENGLISH, Language, TOKI_PONA};
+
+pub mod toki_pona;
 pub mod webster;
 pub mod wiktionary;
 pub mod wordnet;
@@ -12,6 +15,7 @@ pub struct Entry {
 pub type Forms = Vec<(String, String)>;
 
 pub struct Info {
+    pub lang: &'static Language,
     pub id: &'static str,
     pub name: &'static str,
     pub url: &'static str,
@@ -20,21 +24,31 @@ pub struct Info {
 
 pub const SOURCES: &[Info] = &[
     Info {
+        lang: &ENGLISH,
         id: "webster-1913",
         name: "Webster's Revised Unabridged Dictionary (1913)",
         url: "https://www.gutenberg.org/ebooks/29765",
         licence: "Public domain",
     },
     Info {
+        lang: &ENGLISH,
         id: "wordnet",
         name: "Princeton WordNet 3.1",
         url: "https://wordnet.princeton.edu/",
         licence: "WordNet 3.1 licence",
     },
     Info {
+        lang: &ENGLISH,
         id: "wiktionary-en",
         name: "English Wiktionary",
         url: "https://en.wiktionary.org/",
+        licence: "CC BY-SA 4.0",
+    },
+    Info {
+        lang: &TOKI_PONA,
+        id: "toki-pona",
+        name: "lipu Linku, toki pona definitions",
+        url: "https://github.com/lipu-linku/sona",
         licence: "CC BY-SA 4.0",
     },
 ];

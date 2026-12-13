@@ -1,3 +1,4 @@
+use crate::language::{Language, Table, Tokenizer};
 use crate::source::wordnet;
 use std::collections::HashMap;
 
@@ -39,21 +40,30 @@ const SUFFIXES: &[(&str, &str)] = &[
 ];
 
 pub struct Lemmatizer<'a> {
+    lang: &'a Language,
     index: &'a HashMap<String, u32>,
     forms: HashMap<String, Vec<String>>,
     usage: Vec<u32>,
 }
 
 impl<'a> Lemmatizer<'a> {
-    pub fn new(index: &'a HashMap<String, u32>) -> Self {
+    pub fn new(index: &'a HashMap<String, u32>, lang: &'a Language) -> Self {
         let n = index.values().map(|&i| i as usize + 1).max().unwrap_or(0);
         let mut lem = Self {
+            lang,
             index,
             forms: HashMap::new(),
             usage: vec![0; n],
         };
-        for (form, base) in wordnet::exceptions().chain(IRREGULAR.iter().copied()) {
-            lem.add_form(form, base);
+        if lang.has(Table::WordnetExceptions) {
+            for (form, base) in wordnet::exceptions() {
+                lem.add_form(form, base);
+            }
+        }
+        if lang.has(Table::EnglishRules) {
+            for &(form, base) in IRREGULAR {
+                lem.add_form(form, base);
+            }
         }
         lem
     }
@@ -97,13 +107,18 @@ impl<'a> Lemmatizer<'a> {
     }
 
     pub fn tokens<'t>(&self, text: &'t str) -> Vec<Token<'t>> {
-        tokens(text, |w| self.index.contains_key(w))
+        match self.lang.tokenizer {
+            Tokenizer::English => tokens(text, |w| self.index.contains_key(w)),
+            Tokenizer::Words => crate::tokenize::words(text),
+            Tokenizer::Chars => crate::tokenize::chars(text),
+        }
     }
 
     /// The headword spelled exactly like the token. A capitalised token mid-sentence prefers
     /// the capitalised headword; anywhere else it is read in lowercase.
     fn exact(&self, token: &Token) -> Option<u32> {
-        if token.is_capitalised()
+        if self.lang.cased
+            && token.is_capitalised()
             && token.word != "I"
             && !token.starts_sentence
             && let Some(&id) = self.index.get(token.word)
@@ -130,6 +145,9 @@ impl<'a> Lemmatizer<'a> {
             if let Some(id) = self.most_used(headwords) {
                 return Some(id);
             }
+        }
+        if !self.lang.has(Table::EnglishRules) {
+            return None;
         }
         let mut candidates = Vec::new();
         for (suffix, repl) in SUFFIXES {
@@ -256,6 +274,7 @@ fn hyphen_led(text: &str, start: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::language::ENGLISH;
 
     fn idx(words: &[&str]) -> HashMap<String, u32> {
         words
@@ -271,7 +290,7 @@ mod tests {
             "run", "stop", "make", "berry", "wolf", "box", "child", "be", "quick", "wing", "wings",
         ];
         let index = idx(&words);
-        let l = Lemmatizer::new(&index);
+        let l = Lemmatizer::new(&index, &ENGLISH);
         let get = |t: &str| {
             l.resolve(&Token {
                 word: t,
@@ -303,7 +322,7 @@ mod tests {
     fn exception_lists_pick_the_base_that_is_a_headword() {
         let words = ["axis", "leave", "leaf", "lie"];
         let index = idx(&words);
-        let l = Lemmatizer::new(&index);
+        let l = Lemmatizer::new(&index, &ENGLISH);
         assert_eq!(word(&l, "axes"), Some(0));
         assert_eq!(word(&l, "lay"), Some(3));
         assert_eq!(word(&l, "leaves"), Some(2));
@@ -313,7 +332,8 @@ mod tests {
     fn exception_lists_break_ties_by_usage() {
         let words = ["leave", "leaf"];
         let index = idx(&words);
-        let l = Lemmatizer::new(&index).with_usage(["leaf leaf green", "leave"].into_iter());
+        let l =
+            Lemmatizer::new(&index, &ENGLISH).with_usage(["leaf leaf green", "leave"].into_iter());
         assert_eq!(word(&l, "leaves"), Some(1));
     }
 
@@ -321,7 +341,7 @@ mod tests {
     fn exception_lists_beat_suffix_rules() {
         let words = ["mouse", "mic"];
         let index = idx(&words);
-        let l = Lemmatizer::new(&index);
+        let l = Lemmatizer::new(&index, &ENGLISH);
         assert_eq!(word(&l, "mice"), Some(0));
     }
 
@@ -335,9 +355,9 @@ mod tests {
             ("Americans", "American"),
         ]
         .map(|(f, b)| (f.to_string(), b.to_string()));
-        let plain = Lemmatizer::new(&index);
+        let plain = Lemmatizer::new(&index, &ENGLISH);
         assert_eq!(word(&plain, "colour"), None);
-        let l = Lemmatizer::new(&index).with_forms(&pairs);
+        let l = Lemmatizer::new(&index, &ENGLISH).with_forms(&pairs);
         assert_eq!(word(&l, "colour"), Some(1));
         assert_eq!(word(&l, "dogs"), Some(0));
         assert_eq!(word(&l, "Americans"), Some(2));
@@ -347,7 +367,8 @@ mod tests {
     fn prefers_the_more_used_base_form() {
         let words = ["call", "calle"];
         let index = idx(&words);
-        let l = Lemmatizer::new(&index).with_usage(["to call, call out", "calle"].into_iter());
+        let l = Lemmatizer::new(&index, &ENGLISH)
+            .with_usage(["to call, call out", "calle"].into_iter());
         let called = Token {
             word: "called",
             starts_sentence: false,
@@ -474,12 +495,12 @@ mod tests {
     fn i_resolves_to_the_pronoun_not_a_capital_letter_node() {
         let words = ["I", "i", "Roman"];
         let index = idx(&words);
-        let l = Lemmatizer::new(&index);
+        let l = Lemmatizer::new(&index, &ENGLISH);
         assert_eq!(word(&l, "I"), Some(1));
         assert_eq!(word(&l, "Roman"), Some(2));
         let no_pronoun = ["I"];
         let index = idx(&no_pronoun);
-        let l = Lemmatizer::new(&index);
+        let l = Lemmatizer::new(&index, &ENGLISH);
         assert_eq!(word(&l, "I"), None);
     }
 
@@ -487,7 +508,7 @@ mod tests {
     fn capitalised_token_prefers_the_capitalised_headword_mid_sentence() {
         let words = ["Polish", "polish", "Dogs"];
         let index = idx(&words);
-        let l = Lemmatizer::new(&index);
+        let l = Lemmatizer::new(&index, &ENGLISH);
         let get = |w: &str, start: bool| {
             l.resolve(&Token {
                 word: w,

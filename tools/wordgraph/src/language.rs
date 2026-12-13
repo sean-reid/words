@@ -1,0 +1,87 @@
+use std::collections::HashSet;
+
+/// How a source's language is matched, set once per source and read by the graph build and the analysis.
+/// `tokenizer` splits definition text into words; `cased` says whether capitalisation carries meaning
+/// (it is off for scripts without case); `tables` lists the lemma tables applied on top of a source's
+/// own (form, base) pairs, and an empty list means identity; `function_words` is a file of one word per
+/// line (blank lines and lines starting with `#` are skipped) naming the words flagged as grammatical.
+/// A new language is a `Language` constant, a data file of function words, and an `Info` entry.
+pub struct Language {
+    pub code: &'static str,
+    pub tokenizer: Tokenizer,
+    pub cased: bool,
+    pub tables: &'static [Table],
+    pub function_words: &'static str,
+}
+
+pub enum Tokenizer {
+    /// The English tokenizer: apostrophe clitics, n't contractions, abbreviation periods.
+    English,
+    /// Unicode word segmentation (UAX #29), keeping segments made of letters and digits.
+    Words,
+    /// One token per alphabetic character, for ideographic scripts.
+    #[allow(dead_code)]
+    Chars,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Table {
+    /// WordNet's morphological exception lists.
+    WordnetExceptions,
+    /// Hand-kept English irregulars and the English suffix rules.
+    EnglishRules,
+}
+
+pub const ENGLISH: Language = Language {
+    code: "en",
+    tokenizer: Tokenizer::English,
+    cased: true,
+    tables: &[Table::WordnetExceptions, Table::EnglishRules],
+    function_words: include_str!("../data/english/function-words.txt"),
+};
+
+pub const TOKI_PONA: Language = Language {
+    code: "tok",
+    tokenizer: Tokenizer::Words,
+    cased: false,
+    tables: &[],
+    function_words: include_str!("../data/toki-pona/function-words.txt"),
+};
+
+impl Language {
+    pub fn has(&self, table: Table) -> bool {
+        self.tables.contains(&table)
+    }
+
+    pub fn function_word_set(&self) -> HashSet<&'static str> {
+        self.function_words
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .collect()
+    }
+
+    pub fn flags(&self, words: &[String]) -> Vec<bool> {
+        let set = self.function_word_set();
+        words.iter().map(|w| set.contains(w.as_str())).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn english_keeps_its_149_function_words() {
+        let set = ENGLISH.function_word_set();
+        assert_eq!(set.len(), 149);
+        assert!(set.contains("the") && set.contains("yourselves"));
+    }
+
+    #[test]
+    fn toki_pona_function_words_skip_comments() {
+        let set = TOKI_PONA.function_word_set();
+        assert!(set.contains("li") && set.contains("seme"));
+        assert!(!set.contains("pona") && !set.iter().any(|w| w.starts_with('#')));
+    }
+}

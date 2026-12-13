@@ -1,6 +1,7 @@
 use super::format::Metrics;
 use super::timed;
 use crate::graph::{BuildReport, Graph};
+use crate::language::Language;
 use crate::metrics::{cliques, components, cycles, grounding, kernel, pagerank};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -56,7 +57,7 @@ fn renumber(scc: &[u32], sizes: &[u32]) -> (Vec<u32>, usize) {
     (scc.iter().map(|&c| to[c as usize]).collect(), core_size)
 }
 
-pub fn analyse(g: &Graph, report: &BuildReport) -> Analysis {
+pub fn analyse(g: &Graph, report: &BuildReport, lang: &Language) -> Analysis {
     let n = g.n();
     let indeg: Vec<u32> = (0..n).map(|v| g.inn(v).len() as u32).collect();
     let outdeg: Vec<u32> = (0..n).map(|u| g.out(u).len() as u32).collect();
@@ -83,7 +84,7 @@ pub fn analyse(g: &Graph, report: &BuildReport) -> Analysis {
         in_ground[u as usize] = true;
     }
 
-    let stop = crate::stopwords::flags(&g.words);
+    let stop = lang.flags(&g.words);
     let content: Vec<bool> = stop.iter().map(|&s| !s).collect();
     let (cg, _) = g.induced(&content);
     let c_outdeg: Vec<u32> = (0..cg.n()).map(|u| cg.out(u).len() as u32).collect();
@@ -243,7 +244,7 @@ mod tests {
     fn core_is_component_zero_and_bands_follow() {
         let mut g = tiny(7, &[(0, 1), (1, 2), (2, 0), (3, 4), (4, 3), (1, 5)]);
         g.self_loop[6] = true;
-        let a = analyse(&g, &report());
+        let a = analyse(&g, &report(), &crate::language::ENGLISH);
         let m = &a.metrics;
         assert_eq!(&m.scc[..3], [0, 0, 0]);
         assert_eq!(m.scc[3], m.scc[4]);
