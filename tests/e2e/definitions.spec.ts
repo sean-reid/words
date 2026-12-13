@@ -7,7 +7,7 @@ test("a word's definition sits right under its heading, ahead of the summary", a
 }) => {
   await page.goto("/webster-1913/star");
   const def = page.locator("#word .ws-def");
-  await expect(def).toHaveText(
+  await expect(def.locator("ol")).toHaveText(
     "A bright point of light in the sky, like the sun.",
   );
   const order = await page
@@ -75,14 +75,12 @@ test("a word with many senses folds the rest behind a button", async ({
   );
   const more = page.locator("#word .ws-def-more");
   await expect(more).toHaveText("Show all 8 senses");
-  await expect(more).toHaveAttribute("aria-expanded", "false");
   const box = await more.boundingBox();
   expect(box!.height).toBeGreaterThanOrEqual(44);
   await more.focus();
   await page.keyboard.press("Enter");
   await expect(page.locator("#word .ws-def li:visible")).toHaveCount(8);
   await expect(more).toHaveText("Show fewer senses");
-  await expect(more).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Space");
   await expect(page.locator("#word .ws-def li:visible")).toHaveCount(5);
   await expect(more).toHaveText("Show all 8 senses");
@@ -115,4 +113,59 @@ test("only the shard holding the word is requested", async ({ page }) => {
   const shards = requested.filter((p) => p.includes("/defs/"));
   expect(shards).toHaveLength(1);
   expect(shards[0]).toMatch(/\/webster-1913\/defs\/000\.bin$/);
+});
+
+test("the definition folds to one line, and the choice holds across words and reloads", async ({
+  page,
+}) => {
+  await page.goto("/webster-1913/star");
+  const toggle = page.locator("#word .ws-def-toggle");
+  await expect(toggle).toHaveText("Definition");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const box = await toggle.boundingBox();
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#word .ws-def ol")).toBeHidden();
+  await page.goto("/webster-1913/sun");
+  await expect(page.locator("#word .ws-def-toggle")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await expect(page.locator("#word .ws-def ol")).toBeHidden();
+  await page.goto("/wordnet/set");
+  await expect(page.locator("#word .ws-def-toggle")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await expect(page.locator("#word .ws-def-more")).toBeHidden();
+  await page.reload();
+  await expect(page.locator("#word .ws-def-toggle")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await page.locator("#word .ws-def-toggle").click();
+  await expect(page.locator("#word .ws-def li:visible")).toHaveCount(5);
+  await page.goto("/webster-1913/star");
+  await expect(page.locator("#word .ws-def-toggle")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+});
+
+test("a browser that refuses storage still shows the definition", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new Error("denied");
+      },
+    });
+  });
+  await page.goto("/webster-1913/star");
+  await expect(page.locator("#word .ws-def ol")).toBeVisible();
+  await page.locator("#word .ws-def-toggle").click();
+  await expect(page.locator("#word .ws-def ol")).toBeHidden();
 });

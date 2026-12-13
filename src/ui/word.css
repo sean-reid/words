@@ -178,3 +178,32 @@
 .ws-def-more {
   margin-top: 0.2rem;
 }
+
+.ws-word h2.ws-def-head {
+  margin: 0;
+}
+.ws-def-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.ws-def-toggle::after {
+  content: "";
+  width: 0.45em;
+  height: 0.45em;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg) translate(-0.1em, -0.1em);
+}
+.ws-def-toggle[aria-expanded="false"]::after {
+  transform: rotate(-45deg);
+}
