@@ -51,6 +51,19 @@ describe("publishDict", () => {
     expect(put.mock.calls[1]?.[2]).toBe("application/json");
   });
 
+  it("uploads an svg as image/svg+xml", async () => {
+    const dir = fixture();
+    const svg = Buffer.from("<svg/>");
+    writeFileSync(join(dir, "thumb.svg"), svg);
+    const meta = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"));
+    meta.files.push({ file: "thumb.svg", bytes: svg.length, sha256: sha(svg) });
+    writeFileSync(join(dir, "meta.json"), JSON.stringify(meta));
+    const put = vi.fn();
+    await publishDict(dir, "demo", VERSION, {}, put);
+    const call = put.mock.calls.find((c) => c[0].endsWith("thumb.svg"));
+    expect(call?.[2]).toBe("image/svg+xml");
+  });
+
   const bad: [string, () => string, string, string][] = [
     [
       "a wrong sha256",

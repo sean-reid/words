@@ -7,6 +7,7 @@ const POINTER = "public, max-age=60";
 const TYPES: Record<string, string> = {
   json: "application/json",
   bin: "application/octet-stream",
+  svg: "image/svg+xml",
 };
 
 const notFound = () =>

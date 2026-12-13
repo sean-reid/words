@@ -123,7 +123,8 @@ pub fn graph(g: &Graph) -> Vec<u8> {
     out
 }
 
-pub fn layout(pos: &[[f32; 2]], order: &[u32]) -> Vec<u8> {
+/// Scales positions onto the full u16 square, x and y independently.
+pub fn quantize(pos: &[[f32; 2]]) -> Vec<[u16; 2]> {
     let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
     for p in pos {
         for k in 0..2 {
@@ -131,10 +132,16 @@ pub fn layout(pos: &[[f32; 2]], order: &[u32]) -> Vec<u8> {
             hi[k] = hi[k].max(p[k]);
         }
     }
+    let q = |p: &[f32; 2], k: usize| {
+        ((p[k] - lo[k]) / (hi[k] - lo[k]).max(1e-9) * 65535.0).round() as u16
+    };
+    pos.iter().map(|p| [q(p, 0), q(p, 1)]).collect()
+}
+
+pub fn layout(pos: &[[f32; 2]], order: &[u32]) -> Vec<u8> {
     let mut out = header(b"WGL1", pos.len());
-    for p in pos {
-        for k in 0..2 {
-            let q = ((p[k] - lo[k]) / (hi[k] - lo[k]).max(1e-9) * 65535.0).round() as u16;
+    for p in quantize(pos) {
+        for q in p {
             out.extend_from_slice(&q.to_le_bytes());
         }
     }

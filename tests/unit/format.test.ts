@@ -173,6 +173,7 @@ describe.skipIf(!out)("data format v1 from the wordgraph fixture", () => {
       "graph.bin",
       "layout.bin",
       "metrics.bin",
+      "thumb.svg",
     ]);
     for (const f of meta.files) {
       const raw = readFileSync(join(out!, f.file));
@@ -180,6 +181,14 @@ describe.skipIf(!out)("data format v1 from the wordgraph fixture", () => {
       expect(f.gzip).toBeGreaterThan(0);
       expect(f.sha256).toBe(createHash("sha256").update(raw).digest("hex"));
     }
+  });
+
+  it("writes a thumbnail under 40 KB", () => {
+    const svg = readFileSync(join(out!, "thumb.svg"), "utf8");
+    expect(svg).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+    expect(svg.length).toBeLessThan(40 * 1024);
+    expect(svg).toContain("<circle");
+    expect(svg).toContain("h0");
   });
 
   it("rejects words.bin with bad offsets or a corrupt block", () => {

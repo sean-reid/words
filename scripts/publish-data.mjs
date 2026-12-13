@@ -11,6 +11,7 @@ const VERSION = /^\d{4}-\d{2}-\d{2}\.\d+$/;
 const TYPES = {
   ".json": "application/json",
   ".bin": "application/octet-stream",
+  ".svg": "image/svg+xml",
 };
 const SUMMARY = ["name", "url", "licence", "nodes", "edges", "kernel", "core"];
 
