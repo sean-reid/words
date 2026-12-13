@@ -107,6 +107,9 @@ const LETTER: char = '\u{2}';
 /// Marks the end of a quotation, which the text after it may credit to a source.
 const QUOTE_END: char = '\u{3}';
 
+/// Marks where a subject label such as "(Bot.)" was taken out.
+const LABEL: char = '\u{4}';
+
 type Parsed = (String, Vec<Sense>, Vec<Range<usize>>, Vec<Range<usize>>);
 
 /// The cleaned definition and its senses, one per kept paragraph, without their list numbers.
@@ -159,12 +162,14 @@ fn split_senses(marked: &str) -> Parsed {
     let mut text = String::with_capacity(marked.len());
     let mut starts = Vec::new();
     let mut quotes = Vec::new();
+    let mut gaps = Vec::new();
     let mut hidden = Vec::new();
     let mut open = 0;
     for c in marked.chars() {
         match c {
             MARK => starts.push(text.len()),
             QUOTE_END => quotes.push(text.len()),
+            LABEL => gaps.push(text.len()),
             LETTER if open == 0 => open = text.len() + 1,
             LETTER => {
                 hidden.push(open - 1..text.len());
@@ -197,14 +202,40 @@ fn split_senses(marked: &str) -> Parsed {
     for (i, s) in senses.iter_mut().enumerate() {
         s.label = i < last && is_field_label(&text[s.range.clone()]);
     }
-    let unlinked = unlinked_runs(&text, &quotes);
+    let breaks = Breaks {
+        senses: &starts,
+        quotes: &quotes,
+        gaps: &gaps,
+    };
+    let unlinked = unlinked_runs(&text, &breaks);
     (text, senses, hidden, unlinked)
 }
 
+/// Byte offsets in the text where a sentence cannot run on: a sense starts, a quotation was taken
+/// out, or a label was. Each list is sorted.
+struct Breaks<'a> {
+    senses: &'a [usize],
+    quotes: &'a [usize],
+    gaps: &'a [usize],
+}
+
+impl Breaks<'_> {
+    /// The first break after `at`, or the end of the text.
+    fn next(&self, at: usize, end: usize) -> usize {
+        [self.senses, self.quotes, self.gaps]
+            .iter()
+            .filter_map(|l| l.iter().copied().find(|&p| p > at))
+            .min()
+            .unwrap_or(end)
+    }
+}
+
 /// The runs of `text` that abbreviate or credit a source and so name no word: a word closed by a
-/// full stop that a lowercase word, a digit or an ampersand follows ("3d pers. sing. pres."), and
-/// the capitalised name after a quotation ("Beau. & Fl.", "Sir W. Scott.").
-fn unlinked_runs(text: &str, quotes: &[usize]) -> Vec<Range<usize>> {
+/// full stop that a lowercase word, a digit or an ampersand follows ("3d pers. sing. pres.",
+/// "Fig. 3"), a lone lowercase letter, or a lone capital before another letter and a full stop ("U.S."),
+/// and the capitalised name after a quotation ("Beau. & Fl.", "Sir W. Scott."). A full stop at a
+/// break ends its sentence, so what follows the break says nothing about the word before it.
+fn unlinked_runs(text: &str, breaks: &Breaks) -> Vec<Range<usize>> {
     let tokens: Vec<Range<usize>> = text
         .char_indices()
         .filter(|&(i, c)| c.is_alphabetic() && !text[..i].ends_with(char::is_alphabetic))
@@ -220,14 +251,14 @@ fn unlinked_runs(text: &str, quotes: &[usize]) -> Vec<Range<usize>> {
         if i < next {
             continue;
         }
-        let after_quote = quotes.iter().any(|&q| {
+        let after_quote = breaks.quotes.iter().any(|&q| {
             q <= t.start
                 && text[q..t.start].trim().is_empty()
                 && i.checked_sub(1).is_none_or(|p| tokens[p].end <= q)
         });
         let longest = if after_quote {
             5
-        } else if closes_sentence(text, t.start) {
+        } else if closes_sentence(text, t.start, breaks.senses) {
             1
         } else {
             0
@@ -237,34 +268,36 @@ fn unlinked_runs(text: &str, quotes: &[usize]) -> Vec<Range<usize>> {
             next = i + n;
             continue;
         }
-        let after = text[t.end..].strip_prefix('.').map(str::trim_start);
-        let lone = t.len() == 1 && !matches!(&text[t.clone()], "a" | "i" | "I" | "A");
-        if after.is_some_and(|a| {
-            lone || a
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_lowercase() || c == '&')
-        }) {
+        let limit = breaks.next(t.end, text.len());
+        let after = text[t.end..limit].strip_prefix('.').map(str::trim_start);
+        if after.is_some_and(|a| abbreviates(&text[t.clone()], a)) {
             runs.push(t.clone());
         }
     }
     runs
 }
 
-/// Whether the text before `at` ends a sentence: a full stop after a word of three letters or more,
-/// not after a sense number or an abbreviation.
-fn closes_sentence(text: &str, at: usize) -> bool {
-    text[..at]
-        .trim_end()
-        .strip_suffix('.')
-        .is_some_and(|before| {
-            before
-                .chars()
-                .rev()
-                .take_while(|c| c.is_alphabetic())
-                .count()
-                >= 3
-        })
+/// Whether `word`, closed by a full stop before `after`, is an abbreviation. A lone lowercase letter
+/// is ("n.", "v. t."); a lone capital is only when another letter and a full stop follow ("U.S."),
+/// since "vitamin C." ends a sentence.
+fn abbreviates(word: &str, after: &str) -> bool {
+    let mut next = after.chars();
+    let first = next.next();
+    let initial = first.is_some_and(char::is_alphabetic) && next.next() == Some('.');
+    let lone = word.len() == 1 && !matches!(word, "a" | "i" | "A" | "I");
+    let lower = word.starts_with(char::is_lowercase);
+    first.is_some_and(|c| c.is_lowercase() || c.is_ascii_digit() || c == '&')
+        || (lone && (lower || initial))
+}
+
+/// Whether the text before `at` ends a sentence of its own sense: a full stop after a word of three
+/// letters or more, not after a sense number or an abbreviation, with no sense starting after it.
+fn closes_sentence(text: &str, at: usize, senses: &[usize]) -> bool {
+    let before = text[..at].trim_end();
+    before.strip_suffix('.').is_some_and(|word| {
+        word.chars().rev().take_while(|c| c.is_alphabetic()).count() >= 3
+            && !senses.iter().any(|&s| s >= word.len() && s <= at)
+    })
 }
 
 /// How many of `tokens` (at most `longest`) form the source credited after a quotation: capitalised names, linked by
@@ -334,7 +367,7 @@ fn is_sub_sense_letter(before: &str, inner: &str) -> bool {
             .trim_end()
             .chars()
             .last()
-            .is_none_or(|c| matches!(c, MARK | LETTER | ':' | ';' | '.'))
+            .is_none_or(|c| matches!(c, MARK | LETTER | QUOTE_END | LABEL | ':' | ';' | '.'))
 }
 
 /// Drops etymologies, usage labels, quotations, and the "Defn:" marker.
@@ -371,8 +404,12 @@ fn clean(s: &str) -> String {
         .and_then(|a| text[a..].find(')').map(|b| (a, a + b)))
     {
         let inner = text[a + 1..b].to_string();
-        let keep = if is_label(&inner.replace(MARK, "")) {
-            " ".to_string()
+        let bare: String = inner
+            .chars()
+            .filter(|&c| !matches!(c, MARK | QUOTE_END | LABEL))
+            .collect();
+        let keep = if is_label(&bare) {
+            format!(" {LABEL}")
         } else if is_sub_sense_letter(&text[..a], &inner) {
             format!(" {LETTER}{inner}{LETTER} ")
         } else {
@@ -551,5 +588,37 @@ mod tests {
             assert!(!g.out(id(w)).contains(&dost), "{w}");
         }
         assert!(g.out(id("do")).contains(&dost));
+    }
+
+    #[test]
+    fn a_word_closing_a_sense_is_not_an_abbreviation_of_the_next() {
+        let e = parse_text(
+            "SPAN\nSpan, n.\n\n1. A measure of the hand.\n\n2. as a bird.\n\n3. Of the hand. (Bot.) as a tree.\n",
+        );
+        assert!(unlinked(&e[0]).is_empty(), "{:?}", unlinked(&e[0]));
+    }
+
+    #[test]
+    fn references_with_a_number_name_no_word() {
+        let e = parse_text("SPAN\nSpan, n.\n\nDefn: See Fig. 3 and No. 5 of the plan.\n");
+        assert_eq!(unlinked(&e[0]), ["Fig", "No"]);
+    }
+
+    #[test]
+    fn a_letter_ends_a_sentence_unless_another_letter_follows() {
+        let e = parse_text(
+            "SPAN\nSpan, n.\n\nDefn: Vitamin C. Found in the letter B. Next, the U.S. army, e.g. a thing, n. Atlas.\n",
+        );
+        assert_eq!(unlinked(&e[0]), ["U", "S", "e", "g", "n"]);
+    }
+
+    #[test]
+    fn a_quotation_before_a_sub_sense_letter_or_inside_a_label_changes_nothing() {
+        let e = parse_text("WORD\nWord, n.\n\n2. Of action: \"q\" (a) To go.\n");
+        assert_eq!(e[0].hidden.len(), 1);
+        assert_eq!(&e[0].text[e[0].hidden[0].clone()], "a");
+        let e = parse_text("WORD\nWord, n.\n\nDefn: A thing (\"q\" Mus.) here.\n");
+        assert!(!e[0].text.contains("Mus"));
+        assert!(e[0].text.contains("here"));
     }
 }
