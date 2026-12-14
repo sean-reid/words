@@ -116,6 +116,19 @@ test("the shortest path and the summary share one function-word setting", async 
   ).toHaveCount(1);
   await summaryBox.uncheck();
   await expect(pathBox).not.toBeChecked();
+
+  const section = page.locator("#path-section");
+  await section.getByLabel("From").fill("light");
+  await section.getByLabel("From").press("Enter");
+  await section.getByLabel("To").fill("gloom");
+  await section.getByLabel("To").press("Enter");
+  const result = section.locator(".ws-result");
+  await expect(result).toHaveText("light → dark → gloom");
+  const shown = await result.locator("a").first().elementHandle();
+  await summaryBox.check();
+  await expect(pathBox).toBeChecked();
+  await expect.poll(() => shown!.evaluate((a) => a.isConnected)).toBe(false);
+  await expect(result).toHaveText("light → dark → gloom");
 });
 
 test("an unknown dictionary shows not found", async ({ page }) => {
