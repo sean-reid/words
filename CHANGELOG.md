@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.3.0](https://github.com/sean-reid/words/compare/words-v0.2.0...words-v0.3.0) (2026-12-14)
+
+
+### Features
+
+* **app:** filter the map and a word list by set ([#43](https://github.com/sean-reid/words/issues/43)) ([ab2e234](https://github.com/sean-reid/words/commit/ab2e2346a8048faf9694377ddf2420524bf6bf19))
+* **app:** pick the dictionary from one menu grouped by language ([#32](https://github.com/sean-reid/words/issues/32)) ([9f8e301](https://github.com/sean-reid/words/commit/9f8e3016af2741bbfb1dfb058120805b00be000a))
+* **app:** set Chinese upright, drop Webster abbreviations, tidy the map ([#33](https://github.com/sean-reid/words/issues/33)) ([a24367a](https://github.com/sean-reid/words/commit/a24367ade2c2a0e940617250146fcfedc2cd3d1a))
+* **app:** ship a font for the rare characters in Shuowen ([#30](https://github.com/sean-reid/words/issues/30)) ([572964d](https://github.com/sean-reid/words/commit/572964decae408c454a54827cf91c4230cbe52c7))
+* **app:** show each word's definition with links to its words ([#29](https://github.com/sean-reid/words/issues/29)) ([26098d8](https://github.com/sean-reid/words/commit/26098d86beac322879c3ee36baafe5f6ffcc81e3))
+* **app:** show how each Shuowen character is built ([#26](https://github.com/sean-reid/words/issues/26)) ([6bd691e](https://github.com/sean-reid/words/commit/6bd691eca46774e8ab9b5ea7816ed4f9f7397a06))
+* **data:** publish each dictionary by content and rebuild only what changed ([#36](https://github.com/sean-reid/words/issues/36)) ([e6460bf](https://github.com/sean-reid/words/commit/e6460bf0eabf977031938c12a270c748445dd75c))
+* **wordgraph:** add Johnson's Dictionary of 1755 ([#34](https://github.com/sean-reid/words/issues/34)) ([ec1afe3](https://github.com/sean-reid/words/commit/ec1afe3df14c0daab275315e1c972f635ac330e3))
+* **wordgraph:** add Reta Vortaro, the Esperanto dictionary ([#38](https://github.com/sean-reid/words/issues/38)) ([a0d3b75](https://github.com/sean-reid/words/commit/a0d3b7570ea5804852dca19b802e9717e6d8483e))
+* **wordgraph:** add the Dutch, Polish, Czech and Greek Wiktionaries ([#35](https://github.com/sean-reid/words/issues/35)) ([ffb36b7](https://github.com/sean-reid/words/commit/ffb36b7392c4feb230750727899624db8c0f1e9b))
+* **wordgraph:** add the French, German and Russian Wiktionaries ([#27](https://github.com/sean-reid/words/issues/27)) ([7095b7b](https://github.com/sean-reid/words/commit/7095b7b0d470281f7d1e10d30ae7ef51832eae72))
+* **wordgraph:** add the Japanese, Chinese and Vietnamese Wiktionaries with a longest-match segmenter ([#39](https://github.com/sean-reid/words/issues/39)) ([6a3c8af](https://github.com/sean-reid/words/commit/6a3c8af7750f958c5863186edaa57bfc2c068297))
+* **wordgraph:** add the Simple English, Portuguese, Spanish and Italian Wiktionaries ([#37](https://github.com/sean-reid/words/issues/37)) ([c684bc2](https://github.com/sean-reid/words/commit/c684bc2bf821dd200a0724028da5b96039b4d744))
+
+
+### Bug Fixes
+
+* **app:** share one function-word setting between the path and the page ([#41](https://github.com/sean-reid/words/issues/41)) ([5209cc1](https://github.com/sean-reid/words/commit/5209cc1530f2ae2245e2e3bc40c7f606e0deaf7d))
+* **wordgraph:** keep a Wiktionary parent gloss once instead of once per subsense ([#44](https://github.com/sean-reid/words/issues/44)) ([34e4ce1](https://github.com/sean-reid/words/commit/34e4ce1a4438023ac551bf056129548a34d302b2))
+
 ## [0.2.0](https://github.com/sean-reid/words/compare/words-v0.1.0...words-v0.2.0) (2026-12-13)
 
 
