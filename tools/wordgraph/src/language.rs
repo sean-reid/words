@@ -4,7 +4,9 @@ use std::collections::HashSet;
 /// `keep_case` stores a capitalised headword as written when no lowercase entry exists, rather than lowercased;
 /// `capital_names` marks a language whose proper names are the capitalised headwords (the Wiktionary parser drops them);
 /// `tokenizer` splits definition text into words; `cased` says whether capitalisation carries meaning
-/// (it is off for scripts without case); `tables` lists the lemma tables applied on top of a source's
+/// (it is off for scripts without case); `form_categories` names the sense categories that mark an
+/// inflected form in an edition with no form-of data; `placeholders` lists gloss prefixes that stand in
+/// for a missing definition; `tables` lists the lemma tables applied on top of a source's
 /// own (form, base) pairs, and an empty list means identity; `function_words` is a file of one word per
 /// line (blank lines and lines starting with `#` are skipped) naming the words flagged as grammatical;
 /// `elisions` lists prefixes the Words tokenizer drops when a word is elided into the next one, so
@@ -16,6 +18,8 @@ pub struct Language {
     pub cased: bool,
     pub keep_case: bool,
     pub capital_names: bool,
+    pub form_categories: &'static [&'static str],
+    pub placeholders: &'static [&'static str],
     pub tables: &'static [Table],
     pub function_words: &'static str,
     pub elisions: &'static [&'static str],
@@ -44,9 +48,26 @@ pub const ENGLISH: Language = Language {
     cased: true,
     keep_case: false,
     capital_names: false,
+    form_categories: &[],
+    placeholders: &[],
     tables: &[Table::WordnetExceptions, Table::EnglishRules],
     function_words: include_str!("../data/english/function-words.txt"),
     elisions: &[],
+};
+
+pub const SIMPLE_ENGLISH: Language = Language {
+    form_categories: &[
+        "Plurals",
+        "Past participles",
+        "Past tense forms",
+        "Present participles",
+        "Third-person singular forms",
+        "Comparative forms",
+        "Superlative forms",
+        "Simple past forms",
+        "Negative forms",
+    ],
+    ..ENGLISH
 };
 
 pub const TOKI_PONA: Language = Language {
@@ -55,6 +76,8 @@ pub const TOKI_PONA: Language = Language {
     cased: false,
     keep_case: false,
     capital_names: false,
+    form_categories: &[],
+    placeholders: &[],
     tables: &[],
     function_words: include_str!("../data/toki-pona/function-words.txt"),
     elisions: &[],
@@ -66,6 +89,8 @@ pub const SHUOWEN: Language = Language {
     cased: false,
     keep_case: false,
     capital_names: false,
+    form_categories: &[],
+    placeholders: &[],
     tables: &[],
     function_words: include_str!("../data/shuowen/function-words.txt"),
     elisions: &[],
@@ -77,6 +102,8 @@ pub const FRENCH: Language = Language {
     cased: true,
     keep_case: true,
     capital_names: false,
+    form_categories: &[],
+    placeholders: &[],
     tables: &[],
     function_words: include_str!("../data/french/function-words.txt"),
     elisions: &[
@@ -90,6 +117,8 @@ pub const GERMAN: Language = Language {
     cased: true,
     keep_case: true,
     capital_names: false,
+    form_categories: &[],
+    placeholders: &[],
     tables: &[],
     function_words: include_str!("../data/german/function-words.txt"),
     elisions: &[],
@@ -101,6 +130,8 @@ pub const RUSSIAN: Language = Language {
     cased: true,
     keep_case: true,
     capital_names: true,
+    form_categories: &[],
+    placeholders: &[],
     tables: &[],
     function_words: include_str!("../data/russian/function-words.txt"),
     elisions: &[],
@@ -112,6 +143,8 @@ pub const DUTCH: Language = Language {
     cased: true,
     keep_case: true,
     capital_names: true,
+    form_categories: &[],
+    placeholders: &[],
     tables: &[],
     function_words: include_str!("../data/dutch/function-words.txt"),
     elisions: &[],
@@ -123,6 +156,8 @@ pub const POLISH: Language = Language {
     cased: true,
     keep_case: true,
     capital_names: true,
+    form_categories: &[],
+    placeholders: &[],
     tables: &[],
     function_words: include_str!("../data/polish/function-words.txt"),
     elisions: &[],
@@ -134,6 +169,8 @@ pub const CZECH: Language = Language {
     cased: true,
     keep_case: true,
     capital_names: true,
+    form_categories: &[],
+    placeholders: &[],
     tables: &[],
     function_words: include_str!("../data/czech/function-words.txt"),
     elisions: &[],
@@ -145,9 +182,54 @@ pub const GREEK: Language = Language {
     cased: true,
     keep_case: true,
     capital_names: true,
+    form_categories: &[],
+    placeholders: &[],
     tables: &[],
     function_words: include_str!("../data/greek/function-words.txt"),
     elisions: &[],
+};
+
+pub const PORTUGUESE: Language = Language {
+    code: "pt",
+    tokenizer: Tokenizer::Words,
+    cased: true,
+    keep_case: true,
+    capital_names: true,
+    form_categories: &[],
+    placeholders: &[],
+    tables: &[],
+    function_words: include_str!("../data/portuguese/function-words.txt"),
+    elisions: &["d"],
+};
+
+pub const SPANISH: Language = Language {
+    code: "es",
+    tokenizer: Tokenizer::Words,
+    cased: true,
+    keep_case: true,
+    capital_names: false,
+    form_categories: &[],
+    placeholders: &[],
+    tables: &[],
+    function_words: include_str!("../data/spanish/function-words.txt"),
+    elisions: &[],
+};
+
+pub const ITALIAN: Language = Language {
+    code: "it",
+    tokenizer: Tokenizer::Words,
+    cased: true,
+    keep_case: true,
+    capital_names: false,
+    form_categories: &[],
+    placeholders: &["definizione mancante"],
+    tables: &[],
+    function_words: include_str!("../data/italian/function-words.txt"),
+    elisions: &[
+        "l", "un", "d", "s", "c", "m", "t", "v", "n", "dell", "all", "dall", "nell", "sull",
+        "quest", "quell", "dov", "anch", "tutt", "senz", "nient", "qualcos", "sant", "quant",
+        "cos",
+    ],
 };
 
 impl Language {
@@ -213,5 +295,38 @@ mod tests {
         assert!(el.contains("για") && el.contains("αυτός") && !el.contains("σπίτι"));
         let all = [&fr, &de, &ru, &nl, &pl, &cs, &el];
         assert!(all.iter().all(|s| !s.iter().any(|w| w.starts_with('#'))));
+    }
+
+    #[test]
+    fn portuguese_function_words_include_the_contractions() {
+        let pt = PORTUGUESE.function_word_set();
+        assert!(pt.contains("pelo") && pt.contains("do") && !pt.contains("livro"));
+        assert!(!pt.iter().any(|w| w.starts_with('#')));
+    }
+
+    #[test]
+    fn spanish_function_words_include_the_contractions() {
+        let es = SPANISH.function_word_set();
+        assert!(es.contains("del") && es.contains("al") && !es.contains("libro"));
+        assert!(!es.iter().any(|w| w.starts_with('#')));
+    }
+
+    #[test]
+    fn italian_function_words_include_the_contractions() {
+        let it = ITALIAN.function_word_set();
+        assert!(it.contains("nella") && it.contains("sul") && !it.contains("libro"));
+        assert!(!it.iter().any(|w| w.starts_with('#')));
+    }
+
+    #[test]
+    fn simple_english_shares_every_english_table() {
+        assert_eq!(
+            SIMPLE_ENGLISH.function_word_set(),
+            ENGLISH.function_word_set()
+        );
+        assert!(
+            SIMPLE_ENGLISH.has(Table::EnglishRules) && SIMPLE_ENGLISH.has(Table::WordnetExceptions)
+        );
+        assert!(matches!(SIMPLE_ENGLISH.tokenizer, Tokenizer::English));
     }
 }

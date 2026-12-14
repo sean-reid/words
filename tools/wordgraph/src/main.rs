@@ -31,7 +31,8 @@ fn main() -> anyhow::Result<()> {
         "wordnet" => (source::wordnet::parse(input)?, Vec::new()),
         "wiktionary-en" => source::wiktionary::parse(input, info.lang, false)?,
         "wiktionary-fr" | "wiktionary-de" | "wiktionary-ru" | "wiktionary-nl" | "wiktionary-pl"
-        | "wiktionary-cs" | "wiktionary-el" => source::wiktionary::parse(input, info.lang, true)?,
+        | "wiktionary-cs" | "wiktionary-el" | "wiktionary-simple" | "wiktionary-pt"
+        | "wiktionary-es" | "wiktionary-it" => source::wiktionary::parse(input, info.lang, true)?,
         "toki-pona" => (source::toki_pona::parse(input)?, Vec::new()),
         "shuowen" => {
             let s = source::shuowen::parse(input)?;

@@ -44,6 +44,23 @@ describe("groupDicts", () => {
     ]);
   });
 
+  it("groups the new editions under their languages", () => {
+    const g = groupDicts(
+      [
+        "wiktionary-it",
+        "wiktionary-simple",
+        "wiktionary-pt",
+        "wiktionary-es",
+      ].map((id) => dict(id)),
+    );
+    expect(g.map((x) => x.language.english)).toEqual([
+      "English",
+      "Italian",
+      "Portuguese",
+      "Spanish",
+    ]);
+  });
+
   it("keeps the order dictionaries arrive in within a group", () => {
     expect(groups[0]!.dicts.map((d) => d.id)).toEqual([
       "wordnet",
@@ -69,6 +86,10 @@ describe("names", () => {
   it("uses each edition's own name", () => {
     expect(displayName(dict("wiktionary-fr"))).toBe("Wiktionnaire");
     expect(displayName(dict("wiktionary-ru"))).toBe("Викисловарь");
+    expect(displayName(dict("wiktionary-pt"))).toBe("Wikcionário");
+    expect(displayName(dict("wiktionary-es"))).toBe("Wikcionario");
+    expect(displayName(dict("wiktionary-it"))).toBe("Wikizionario");
+    expect(shortName(dict("wiktionary-simple"))).toBe("Simple English");
     expect(displayName(dict("toki-pona"))).toBe("lipu Linku");
     expect(shortName(dict("shuowen"))).toBe("Shuowen 說文解字");
     expect(shortName(dict("webster-1913"))).toBe("Webster's 1913");

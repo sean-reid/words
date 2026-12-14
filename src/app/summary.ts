@@ -111,6 +111,10 @@ const SOURCE_NAMES: Record<string, string> = {
   "wiktionary-pl": "Wikisłownik (Polish Wiktionary)",
   "wiktionary-cs": "Wikislovník (Czech Wiktionary)",
   "wiktionary-el": "Βικιλεξικό (Greek Wiktionary)",
+  "wiktionary-simple": "Simple English Wiktionary",
+  "wiktionary-pt": "Portuguese Wiktionary",
+  "wiktionary-es": "Spanish Wiktionary",
+  "wiktionary-it": "Italian Wiktionary",
   "toki-pona": "lipu Linku",
   shuowen: "shuowenjiezi/shuowen",
 };

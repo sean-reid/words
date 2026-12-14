@@ -78,7 +78,8 @@ mod tests {
     use crate::definitions::{DefSense, Link};
     use crate::graph::Graph;
     use crate::language::{
-        CZECH, DUTCH, ENGLISH, FRENCH, GERMAN, GREEK, Language, POLISH, RUSSIAN, SHUOWEN, TOKI_PONA,
+        CZECH, DUTCH, ENGLISH, FRENCH, GERMAN, GREEK, ITALIAN, Language, POLISH, PORTUGUESE,
+        RUSSIAN, SHUOWEN, SIMPLE_ENGLISH, SPANISH, TOKI_PONA,
     };
     use crate::source::{Entry, Forms};
     use std::collections::BTreeSet;
@@ -273,6 +274,10 @@ mod tests {
             ("wiktionary-fr.jsonl", FRENCH),
             ("wiktionary-de.jsonl", GERMAN),
             ("wiktionary-ru.jsonl", RUSSIAN),
+            ("wiktionary-simple.jsonl", SIMPLE_ENGLISH),
+            ("wiktionary-pt.jsonl", PORTUGUESE),
+            ("wiktionary-es.jsonl", SPANISH),
+            ("wiktionary-it.jsonl", ITALIAN),
         ] {
             let (e, f) = wiktionary(name, &lang, true);
             assert_links_are_the_edges(&e, &f, &lang, false);
