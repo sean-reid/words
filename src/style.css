@@ -31,9 +31,14 @@
   --accent: #b3301b;
   --grey-0: #312f2c;
   --grey-1: #514f4b;
-  --grey-2: #726f6a;
+  --grey-2: #6e6b66;
   --grey-3: #9d9a93;
-  --grey-4: #726f6a;
+  --grey-4: #6e6b66;
+  --grey-0-label: var(--paper);
+  --grey-1-label: var(--paper);
+  --grey-2-label: var(--paper);
+  --grey-3-label: var(--ink);
+  --grey-4-label: var(--paper);
   --serif: "Words Serif", Georgia, serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
   font-synthesis: weight small-caps;
@@ -51,7 +56,7 @@
     --grey-0: #d6d0c5;
     --grey-1: #b6b1a8;
     --grey-2: #96928a;
-    --grey-3: #6b6862;
+    --grey-3: #69665f;
     --grey-4: #96928a;
   }
 }
@@ -67,7 +72,7 @@
   --grey-0: #d6d0c5;
   --grey-1: #b6b1a8;
   --grey-2: #96928a;
-  --grey-3: #6b6862;
+  --grey-3: #69665f;
   --grey-4: #96928a;
 }
 
@@ -125,8 +130,8 @@ button {
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms;
+    transition-duration: 0.01ms;
   }
 }
 
@@ -337,6 +342,31 @@ header {
   outline-offset: 2px;
 }
 
+.over,
+.under {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.3rem 0.9rem;
+}
+
+.under {
+  position: relative;
+  align-items: flex-start;
+  margin-top: 0.25rem;
+  padding-top: 0.6rem;
+}
+
+.under::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max(var(--g), 4px);
+  height: 4px;
+  background: var(--accent);
+}
+
 .bar {
   display: flex;
   gap: 2px;
@@ -346,12 +376,24 @@ header {
   flex: 1 1 0;
   min-width: 44px;
   height: 44px;
-  padding: 0;
+  padding: 0 0 0 0.5rem;
   border: 0;
+  overflow: hidden;
   background: var(--sw);
+  color: var(--lc);
+  text-align: left;
+  white-space: nowrap;
 }
 
-.bar[data-on] button[data-in="false"] {
+.bar button > span {
+  display: inline-block;
+}
+
+.bar button[data-fits="false"] > span {
+  visibility: hidden;
+}
+
+.legend [data-in="false"] {
   opacity: 0.35;
 }
 
@@ -361,16 +403,46 @@ header {
     0 0 0 2px var(--accent);
 }
 
-.keys {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.2rem 1.2rem;
-  margin: 0.5rem 0 0.2rem;
-  padding: 0;
-  list-style: none;
+.legend .tab {
+  box-sizing: border-box;
+  width: var(--w);
+  min-width: max-content;
+  min-height: 44px;
+  padding: 0.6rem 0.5rem 0;
+  border: 1.5px solid var(--ink-soft);
+  border-bottom: 0;
+  background: var(--shade);
+  color: var(--ink);
+  text-align: left;
+  white-space: nowrap;
 }
 
-.keys li::before {
+.legend .chip {
+  margin-left: auto;
+  min-height: 44px;
+  padding: 0 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: 22px;
+  white-space: nowrap;
+}
+
+.legend .rule {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.legend .twin {
+  min-height: 44px;
+  padding: 0;
+  white-space: nowrap;
+}
+
+.legend .twin::before {
   content: "";
   display: inline-block;
   width: 0.6rem;
@@ -379,40 +451,21 @@ header {
   background: var(--sw);
 }
 
-.bracket {
-  display: block;
-  box-sizing: border-box;
-  width: max(var(--w), var(--min));
-  min-width: max-content;
-  min-height: 44px;
-  padding: 0.5rem 0.5rem 0 0;
-  border: 0;
-  border-left: 2px solid var(--ink-soft);
-  border-right: 2px solid var(--ink-soft);
-  border-bottom: 2px solid var(--ink-soft);
-  background: none;
-  text-align: left;
-  white-space: nowrap;
-  margin-top: 0.4rem;
-}
-
-.bracket.kernel {
-  --min: 90px;
-}
-
-.bracket.grounding {
-  --min: 66px;
-  border-color: var(--accent);
-}
-
-.bracket > * {
-  margin-left: 0.2rem;
-}
-
-.bracket[aria-pressed="true"] {
-  color: var(--ink);
+.legend .tab[aria-pressed="true"],
+.legend .rule[aria-pressed="true"],
+.legend .chip[aria-pressed="true"],
+.legend .twin[aria-pressed="true"] {
   font-weight: 600;
-  border-width: 3px;
+  color: var(--ink);
+}
+
+.legend .tab[aria-pressed="true"] {
+  border-color: var(--ink);
+  border-width: 2px;
+}
+
+.legend .chip[aria-pressed="true"] {
+  border-color: var(--ink);
 }
 
 .wordlist {

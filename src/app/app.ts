@@ -12,7 +12,15 @@ import { shortName } from "./registry";
 import { type Cause, type Route, carrySearch, startRouter } from "./router";
 import { parseSelection, sameSelection, setSearch } from "./sets";
 import { activeSet, dataset, route as routeStore, settings } from "./state";
-import { footer, legend, markBar, ranks, rings, summary } from "./summary";
+import {
+  fitBar,
+  footer,
+  legend,
+  markBar,
+  ranks,
+  rings,
+  summary,
+} from "./summary";
 
 const loader = createLoader();
 
@@ -95,6 +103,10 @@ export function startApp(): void {
     }
   }
 
+  const fit = new ResizeObserver((entries) => {
+    for (const e of entries) fitBar(e.target as HTMLElement);
+  });
+
   const markPressed = () => {
     const key = activeSet.get()?.set.key;
     markBar(main, activeSet.get());
@@ -135,7 +147,11 @@ export function startApp(): void {
   });
 
   function mountSummary(meta: Meta): void {
-    $("legend")!.innerHTML = legend(meta, activeSet.get());
+    const legendBox = $("legend")!;
+    legendBox.innerHTML = legend(meta, activeSet.get());
+    fit.disconnect();
+    fit.observe(legendBox);
+    void document.fonts?.ready.then(() => fitBar(legendBox));
     $("summary")!.innerHTML = summary(meta, settings.get().functionWords);
     $("foot")!.innerHTML = footer(meta);
     const box = $<HTMLInputElement>("function-words")!;

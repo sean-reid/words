@@ -4,7 +4,7 @@ import { scan } from "./fixtures/pixels";
 const RING = "/ring";
 
 const bar = (page: Page, name: string) =>
-  page.locator(`#legend [data-set="${name}"]`);
+  page.locator(`#legend [data-set="${name}"]:not(.twin)`);
 const list = (page: Page) => page.locator("#set .wordlist li");
 
 async function ready(page: Page, path = RING) {
@@ -28,7 +28,7 @@ test("a segment of the bar filters to that set and the URL carries it", async ({
   await page.screenshot({ path: info.outputPath("set-core.png") });
 });
 
-test("a bracket filters to the kernel or the grounding set", async ({
+test("the kernel tab and the grounding line filter to their sets", async ({
   page,
 }) => {
   await ready(page);
@@ -116,7 +116,7 @@ test("the bar is operable by keyboard and its targets are 44px", async ({
   await expect(bar(page, "never-used")).toBeFocused();
   await page.keyboard.press("Space");
   await expect(page).toHaveURL(/\/ring$/);
-  for (const b of await page.locator("#legend button").all()) {
+  for (const b of await page.locator("#legend button:visible").all()) {
     const box = (await b.boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
     expect(box.width).toBeGreaterThanOrEqual(44);
@@ -412,4 +412,45 @@ test("islands are drawn in the accent colour and the rest dims", async ({
   const islands = await lit(page, "?set=islands");
   expect(islands.red).toBeGreaterThan(60);
   expect(islands.dark).toBeLessThan(none.dark * 0.1);
+});
+
+async function checkFit(page: Page): Promise<string | null> {
+  let sliver: string | null = null;
+  for (const seg of await page.locator("#legend .bar [data-band]").all()) {
+    const key = (await seg.getAttribute("data-set"))!;
+    const twin = page.locator(`#legend .twin[data-set="${key}"]`);
+    const box = (await seg.boundingBox())!;
+    const name = (await seg.locator("span").first().boundingBox())!;
+    if ((await seg.getAttribute("data-fits")) === "true") {
+      expect(name.x + name.width).toBeLessThanOrEqual(box.x + box.width);
+      await expect(twin).toBeHidden();
+    } else {
+      await expect(twin).toBeVisible();
+      sliver ??= key;
+    }
+  }
+  return sliver;
+}
+
+test("the bar names its wide segments and lists the slivers under it", async ({
+  page,
+}, info) => {
+  await ready(page, WEBSTER);
+  await expect(page.locator("#legend .bar [data-fits]")).toHaveCount(5);
+  await checkFit(page);
+  const line = await page.locator("#legend .under").evaluate((u) => {
+    const s = getComputedStyle(u, "::before");
+    return { w: parseFloat(s.width), of: u.getBoundingClientRect().width };
+  });
+  expect(line.w / line.of).toBeCloseTo(3 / 12, 1);
+  await page.locator("#legend").screenshot({
+    path: info.outputPath("legend-webster.png"),
+  });
+  await page.setViewportSize({ width: 375, height: 740 });
+  await expect(page.locator("#legend .twin:visible").first()).toBeVisible();
+  const sliver = (await checkFit(page))!;
+  expect(sliver).not.toBeNull();
+  await page.locator(`#legend .twin[data-set="${sliver}"]`).click();
+  await expect(page).toHaveURL(new RegExp(`\\?set=${sliver}$`));
+  await expect(bar(page, sliver)).toHaveAttribute("aria-pressed", "true");
 });

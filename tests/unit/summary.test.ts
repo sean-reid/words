@@ -59,7 +59,15 @@ describe.skipIf(!out)(
 
     it("offers each set as a toggle with its count", () => {
       const html = legend(meta, { set: findSet("core")!, word: null });
-      expect(html.match(/<button/g)).toHaveLength(SETS.length);
+      const keys = [...html.matchAll(/data-set="([^"]+)"/g)].map((m) => m[1]);
+      expect(new Set(keys)).toEqual(
+        new Set([
+          ...SETS.map((s) => s.key),
+          ...(meta.islands.length ? ["islands"] : []),
+        ]),
+      );
+      expect(html.match(/data-twin=/g)).toHaveLength(5);
+      expect(html.match(/<button[^>]*data-twin[^>]* hidden>/g)).toHaveLength(5);
       expect(html).toContain('data-set="core" aria-pressed="true"');
       expect(html).toContain('data-set="kernel" aria-pressed="false"');
       for (const s of SETS) {

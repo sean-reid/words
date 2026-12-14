@@ -19,27 +19,46 @@ export function markBar(root: ParentNode, active: Selection | null): void {
   const bar = root.querySelector<HTMLElement>(".bar");
   if (!bar) return;
   bar.toggleAttribute("data-on", fades(active));
-  for (const b of bar.querySelectorAll<HTMLElement>("[data-band]")) {
-    b.dataset.in = String(inBar(active, Number(b.dataset.band)));
+  for (const b of root.querySelectorAll<HTMLElement>(
+    "[data-band], [data-twin]",
+  )) {
+    b.dataset.in = String(
+      inBar(active, Number(b.dataset.band ?? b.dataset.twin)),
+    );
   }
 }
 
 export function legend(meta: Meta, active: Selection | null): string {
   const share = (n: number) => ((100 * n) / Math.max(1, meta.nodes)).toFixed(3);
-  const segments = BAR.map((key, i) => {
+  const label = (key: string) => {
     const set = findSet(key)!;
-    const count = set.count(meta);
-    return `<button type="button" ${pressed(active, key)} data-band="${i}" data-in="${inBar(active, i)}" style="--sw: var(--grey-${i}); flex-grow: ${count}" aria-label="${set.name}, ${fmt(count)} words"></button>`;
-  }).join("");
-  const keys = BAR.map((key, i) => {
-    const set = findSet(key)!;
-    return `<li style="--sw: var(--grey-${i})">${set.name} <span class="num">${num(set.count(meta))}</span></li>`;
-  }).join("");
-  const bracket = (key: string, width: number) => {
-    const set = findSet(key)!;
-    return `<button type="button" class="bracket ${key}" ${pressed(active, key)} style="--w: ${share(width)}%">${set.name} <span class="num">${num(set.count(meta))}</span></button>`;
+    return `${set.name} <span class="num">${num(set.count(meta))}</span>`;
   };
-  return `<div class="bar"${fades(active) ? " data-on" : ""}>${segments}</div><ul class="keys">${keys}</ul>${bracket("kernel", meta.kernel)}${bracket("grounding", meta.grounding_set)}`;
+  const segments = BAR.map((key, i) => {
+    const count = findSet(key)!.count(meta);
+    return `<button type="button" ${pressed(active, key)} data-band="${i}" data-in="${inBar(active, i)}" style="--sw: var(--grey-${i}); --lc: var(--grey-${i}-label); flex-grow: ${count}" aria-label="${findSet(key)!.name}, ${fmt(count)} words"><span>${label(key)}</span></button>`;
+  }).join("");
+  const twins = BAR.map(
+    (key, i) =>
+      `<button type="button" class="twin" ${pressed(active, key)} data-twin="${i}" data-in="${inBar(active, i)}" style="--sw: var(--grey-${i})" hidden>${label(key)}</button>`,
+  ).join("");
+  const islands = meta.islands.length
+    ? `<button type="button" class="chip" data-set="islands" aria-pressed="${active?.set.key === "islands" || active?.set.key === "island"}">Islands <span class="num">${num(meta.islands.length)}</span></button>`
+    : "";
+  return `<div class="over"><button type="button" class="tab" ${pressed(active, "kernel")} style="--w: ${share(meta.kernel)}%">${label("kernel")}</button></div><div class="bar"${fades(active) ? " data-on" : ""}>${segments}</div><div class="under" style="--g: ${share(meta.grounding_set)}%"><button type="button" class="rule" ${pressed(active, "grounding")}>${label("grounding")}</button>${twins}${islands}</div>`;
+}
+
+/** Hides each segment's label that its segment is too narrow for, and shows its twin under the bar. */
+export function fitBar(root: ParentNode): void {
+  for (const b of root.querySelectorAll<HTMLElement>(".bar [data-band]")) {
+    const name = b.firstElementChild as HTMLElement;
+    const fits = name.offsetWidth + 12 <= b.clientWidth;
+    b.dataset.fits = String(fits);
+    const twin = root.querySelector<HTMLElement>(
+      `[data-twin="${b.dataset.band}"]`,
+    );
+    if (twin) twin.hidden = fits;
+  }
 }
 
 const section = (title: string, body: string): string =>
