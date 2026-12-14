@@ -55,7 +55,11 @@ test("rare text on another dictionary fetches neither face, even after Shuowen",
   await noMap(page);
   await page.goto("/shuowen");
   await expect(page.locator("html")).toHaveAttribute("data-dict", "shuowen");
-  await page.getByRole("link", { name: "Webster's 1913" }).click();
+  await page.locator("#picker-button").click();
+  await page
+    .locator("#picker-panel")
+    .getByRole("link", { name: "Webster's 1913" })
+    .click();
   await expect(page).toHaveURL("/webster-1913");
   await expect(page.locator("html")).toHaveAttribute(
     "data-dict",
