@@ -131,8 +131,14 @@ test("Han headings are not slanted and only the Han runs are marked Traditional 
   await expect(page.locator("#search")).toHaveAttribute("lang", "zh-Hant");
   await page.screenshot({ path: info.outputPath("han.png") });
 
-  await page.getByRole("link", { name: "Webster's 1913" }).click();
+  await page.locator("#picker-button").click();
+  await page
+    .locator("#picker-panel")
+    .getByRole("link", { name: "Webster's 1913" })
+    .click();
   await expect(page).toHaveURL("/webster-1913");
-  await expect(page.locator("[lang]:not(html)")).toHaveCount(0);
+  await expect(
+    page.locator('[lang]:not([lang="en"], #picker-panel *)'),
+  ).toHaveCount(0);
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
 });
