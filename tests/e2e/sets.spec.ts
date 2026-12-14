@@ -248,3 +248,35 @@ for (const word of ["zzzz", "sun"]) {
     );
   });
 }
+
+test("the loop keeps the camera still when function words are toggled", async ({
+  page,
+}) => {
+  await ready(page, `${WEBSTER}?set=cycle`);
+  await expect(page.locator("#progress")).toBeEmpty();
+  const map = page.locator("#map");
+  const box = (await map.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 0.9);
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -600);
+  await page.waitForTimeout(700);
+  const before = await map.screenshot();
+  await page.locator("#function-words").check();
+  await page.waitForTimeout(900);
+  expect((await map.screenshot()).equals(before)).toBe(true);
+});
+
+test("a path found while the loop is shown outlives it", async ({ page }) => {
+  await ready(page, `${WEBSTER}?set=cycle`);
+  const inputs = page.locator("#path input[type=search]");
+  await inputs.nth(0).fill("light");
+  await page.locator("#path .ws-suggest li", { hasText: "light" }).click();
+  await inputs.nth(1).fill("moon");
+  await page.locator("#path .ws-suggest li", { hasText: "moon" }).click();
+  await expect(page.locator("#path .ws-chain")).toContainText("moon");
+  await page.locator("#map").scrollIntoViewIfNeeded();
+  await expect.poll(() => accent(page)).toBeGreaterThan(10);
+  await show(page, "cycle").click();
+  await expect(page).toHaveURL(/\/webster-1913$/);
+  await page.locator("#map").scrollIntoViewIfNeeded();
+  await expect.poll(() => accent(page)).toBeGreaterThan(10);
+});

@@ -115,10 +115,18 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
       : go(wordHref(dict, data.words.word(id)), { viaMap: true, reveal: true }),
   );
 
+  let loopDrawn = false;
+  let loopWanted = false;
+  let pathIds: number[] | null = null;
   const section = host.path.closest("section");
   const finder = attachPath(host.path, {
     data: ui,
-    onPath: (ids) => map?.showPath(ids),
+    onPath: (ids) => {
+      pathIds = ids;
+      if (loopDrawn && !ids) return;
+      loopDrawn = false;
+      map?.showPath(ids);
+    },
     functionWords: {
       get: () => host.settings.get().functionWords,
       set: (functionWords) => host.settings.set({ functionWords }),
@@ -162,7 +170,6 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
       marks[i] = c.label[i] === c.label[id] ? 1 : 0;
     return marks;
   });
-  let loop = false;
   const paintSet = () => {
     const sel = host.activeSet.get();
     const hide = !host.settings.get().functionWords;
@@ -187,15 +194,20 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
             }
           : null,
     });
-    if (view === "cycle") {
-      const ids = data.meta.longest_shortest_cycle.map((w) =>
-        findWord(data.words, w),
-      );
-      if (ids.every((i) => i >= 0)) map?.showPath([...ids, ids[0]!]);
-      loop = true;
-    } else if (loop) {
-      map?.showPath(null);
-      loop = false;
+    if ((view === "cycle") !== loopWanted) {
+      loopWanted = view === "cycle";
+      if (loopWanted) {
+        const ids = data.meta.longest_shortest_cycle.map((w) =>
+          findWord(data.words, w),
+        );
+        if (ids.every((i) => i >= 0)) {
+          map?.showPath([...ids, ids[0]!]);
+          loopDrawn = true;
+        }
+      } else if (loopDrawn) {
+        map?.showPath(pathIds);
+        loopDrawn = false;
+      }
     }
     renderSet({ selection: sel, hideFunction: hide });
   };
