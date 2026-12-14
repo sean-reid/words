@@ -1,5 +1,6 @@
 use crate::language::{
-    CZECH, DUTCH, ENGLISH, FRENCH, GERMAN, GREEK, Language, POLISH, RUSSIAN, SHUOWEN, TOKI_PONA,
+    CZECH, DUTCH, ENGLISH, FRENCH, GERMAN, GREEK, ITALIAN, Language, POLISH, PORTUGUESE, RUSSIAN,
+    SHUOWEN, SIMPLE_ENGLISH, SPANISH, TOKI_PONA,
 };
 use std::ops::Range;
 
@@ -135,6 +136,34 @@ pub const SOURCES: &[Info] = &[
         id: "wiktionary-el",
         name: "Βικιλεξικό (Greek Wiktionary)",
         url: "https://el.wiktionary.org/",
+        licence: "CC BY-SA 4.0",
+    },
+    Info {
+        lang: &SIMPLE_ENGLISH,
+        id: "wiktionary-simple",
+        name: "Simple English Wiktionary",
+        url: "https://simple.wiktionary.org/",
+        licence: "CC BY-SA 4.0",
+    },
+    Info {
+        lang: &PORTUGUESE,
+        id: "wiktionary-pt",
+        name: "Portuguese Wiktionary",
+        url: "https://pt.wiktionary.org/",
+        licence: "CC BY-SA 4.0",
+    },
+    Info {
+        lang: &SPANISH,
+        id: "wiktionary-es",
+        name: "Spanish Wiktionary",
+        url: "https://es.wiktionary.org/",
+        licence: "CC BY-SA 4.0",
+    },
+    Info {
+        lang: &ITALIAN,
+        id: "wiktionary-it",
+        name: "Italian Wiktionary",
+        url: "https://it.wiktionary.org/",
         licence: "CC BY-SA 4.0",
     },
     Info {

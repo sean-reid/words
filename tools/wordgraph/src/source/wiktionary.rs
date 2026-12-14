@@ -2,6 +2,7 @@ use super::{Entry, Forms, Sense as Part};
 use crate::language::Language;
 use anyhow::Context;
 use serde::Deserialize;
+use std::collections::HashSet;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 
@@ -53,6 +54,16 @@ struct Sense {
     alt_of: Vec<Target>,
     #[serde(default)]
     tags: Vec<String>,
+    #[serde(default)]
+    categories: Vec<Category>,
+}
+
+/// Categories are plain names in most editions; any other shape never matches.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Category {
+    Name(String),
+    Other(serde::de::IgnoredAny),
 }
 
 #[derive(Deserialize)]
@@ -61,11 +72,20 @@ struct Target {
     word: String,
 }
 
+struct GlossForm {
+    word: String,
+    base: String,
+    pos: Option<String>,
+    glosses: Vec<String>,
+}
+
 /// Everything one pass over the file yields.
 struct Scan {
     entries: Vec<Entry>,
     /// (inflected or alternative form, base word), sorted and deduplicated.
     forms: Forms,
+    /// Category-marked form senses read from their gloss; a pair when the base is a headword, else a definition.
+    gloss_forms: Vec<GlossForm>,
     malformed: usize,
 }
 
@@ -74,6 +94,8 @@ struct Scan {
 /// Returns the entries and the (form, base) pairs from form-of and alt-of senses, sorted and unique;
 /// with `entry_forms`, also the single-word entries of each lemma's `forms` list.
 /// With `lang.capital_names`, entries whose headword is capitalised are dropped as proper names.
+/// An edition with no form-of data marks inflected forms by sense category (`lang.form_categories`);
+/// the base word is the one after the first " of " in the gloss.
 /// Unparseable lines are skipped and counted on stderr.
 pub fn parse(
     input: &Path,
@@ -87,6 +109,8 @@ pub fn parse(
         lang.code,
         entry_forms,
         lang.capital_names,
+        lang.form_categories,
+        lang.placeholders,
     )?;
     eprintln!(
         "wiktionary: {} entries, {} form pairs, {} malformed lines skipped",
@@ -102,10 +126,13 @@ fn scan_lines(
     code: &str,
     entry_forms: bool,
     capital_names: bool,
+    form_categories: &[&str],
+    placeholders: &[&str],
 ) -> anyhow::Result<Scan> {
     let mut scan = Scan {
         entries: Vec::new(),
         forms: Vec::new(),
+        gloss_forms: Vec::new(),
         malformed: 0,
     };
     let mut buf = Vec::new();
@@ -118,9 +145,52 @@ fn scan_lines(
             continue;
         }
         match serde_json::from_slice::<Line>(&buf) {
-            Ok(line) => absorb(&mut scan, line, code, entry_forms, capital_names),
+            Ok(line) => absorb(
+                &mut scan,
+                line,
+                code,
+                entry_forms,
+                capital_names,
+                form_categories,
+                placeholders,
+            ),
             Err(_) => scan.malformed += 1,
         }
+    }
+    let headwords: HashSet<&str> = scan
+        .entries
+        .iter()
+        .map(|e| e.headwords[0].as_str())
+        .collect();
+    let mut known = Vec::new();
+    let mut kept = Vec::new();
+    for g in scan.gloss_forms.drain(..) {
+        if headwords.contains(g.base.as_str()) {
+            known.push((g.word, g.base));
+        } else {
+            kept.push(g);
+        }
+    }
+    scan.forms.extend(known);
+    for g in kept.into_iter().filter(|g| !g.glosses.is_empty()) {
+        let mut text = String::new();
+        let mut senses = Vec::new();
+        for gloss in &g.glosses {
+            senses.push(Part {
+                pos: g.pos.clone(),
+                range: text.len()..text.len() + gloss.len(),
+                ..Part::default()
+            });
+            text.push_str(gloss);
+            text.push('\n');
+        }
+        scan.entries.push(Entry {
+            headwords: vec![g.word],
+            text,
+            senses,
+            hidden: Vec::new(),
+            unlinked: Vec::new(),
+        });
     }
     scan.forms.sort_unstable();
     scan.forms.dedup();
@@ -131,7 +201,60 @@ fn is_plain_word(w: &str) -> bool {
     !w.is_empty() && w.chars().all(char::is_alphabetic)
 }
 
-fn absorb(scan: &mut Scan, line: Line, code: &str, entry_forms: bool, capital_names: bool) {
+const FORM_WORDS: &[&str] = &[
+    "plural",
+    "past",
+    "tense",
+    "participle",
+    "form",
+    "comparative",
+    "superlative",
+    "person",
+];
+
+const MAX_FORM_PREFIX_WORDS: usize = 6;
+
+const GLOSS_FILLER: &[&str] = &["to", "the", "a", "an", "verb", "noun", "word", "adjective"];
+
+/// The word after the first " of " in a gloss such as "The plural form of canvas; more than one canvas"
+/// whose clause names a form in a few words, passing over filler ("past tense of to be", "participle of the verb run") when a word follows it.
+fn base_after_of(gloss: &str) -> Option<&str> {
+    let at = gloss.match_indices(" of ").map(|(i, _)| i).find(|&i| {
+        let clause = gloss[..i].rsplit([';', ',', ':']).next().unwrap_or("");
+        let words: Vec<String> = clause
+            .split(|c: char| !c.is_alphabetic())
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect();
+        words.len() <= MAX_FORM_PREFIX_WORDS
+            && words.iter().any(|w| FORM_WORDS.contains(&w.as_str()))
+    })?;
+    let mut rest = &gloss[at + " of ".len()..];
+    loop {
+        let end = rest
+            .find(|c: char| !c.is_alphabetic())
+            .unwrap_or(rest.len());
+        let (word, tail) = rest.split_at(end);
+        let next = tail.trim_start();
+        let continues = tail.starts_with(char::is_whitespace)
+            && next.chars().next().is_some_and(char::is_alphabetic);
+        if GLOSS_FILLER.contains(&word) && continues {
+            rest = next;
+        } else {
+            return Some(word).filter(|w| !w.is_empty());
+        }
+    }
+}
+
+fn absorb(
+    scan: &mut Scan,
+    line: Line,
+    code: &str,
+    entry_forms: bool,
+    capital_names: bool,
+    form_categories: &[&str],
+    placeholders: &[&str],
+) {
     if (!line.lang_code.is_empty() && line.lang_code != code) || line.word.is_empty() {
         return;
     }
@@ -150,6 +273,15 @@ fn absorb(scan: &mut Scan, line: Line, code: &str, entry_forms: bool, capital_na
             .iter()
             .chain(&sense.alt_of)
             .find(|t| !t.word.trim().is_empty());
+        let category_form = sense.categories.iter().any(|c| match c {
+            Category::Name(n) => form_categories.contains(&n.as_str()),
+            Category::Other(_) => false,
+        });
+        let gloss_base = sense
+            .glosses
+            .first()
+            .and_then(|g| base_after_of(g))
+            .filter(|b| category_form && is_plain_word(b) && *b != line.word);
         let is_form = !sense.form_of.is_empty()
             || !sense.alt_of.is_empty()
             || sense
@@ -166,7 +298,20 @@ fn absorb(scan: &mut Scan, line: Line, code: &str, entry_forms: bool, capital_na
         if is_form {
             continue;
         }
-        for g in &sense.glosses {
+        let kept = sense
+            .glosses
+            .iter()
+            .filter(|g| !placeholders.iter().any(|p| g.starts_with(p)));
+        if let Some(base) = gloss_base {
+            scan.gloss_forms.push(GlossForm {
+                word: line.word.clone(),
+                base: base.to_string(),
+                pos: pos.clone(),
+                glosses: kept.cloned().collect(),
+            });
+            continue;
+        }
+        for g in kept {
             senses.push(Part {
                 pos: pos.clone(),
                 range: text.len()..text.len() + g.len(),
@@ -200,13 +345,16 @@ fn absorb(scan: &mut Scan, line: Line, code: &str, entry_forms: bool, capital_na
 mod tests {
     use super::*;
     use crate::graph::Graph;
-    use crate::language::{CZECH, DUTCH, ENGLISH, FRENCH, GREEK, POLISH};
+    use crate::language::{
+        CZECH, DUTCH, ENGLISH, FRENCH, GREEK, ITALIAN, Language, POLISH, PORTUGUESE,
+        SIMPLE_ENGLISH, SPANISH,
+    };
     use crate::source::SOURCES;
 
     const FIXTURE: &str = include_str!("../../tests/fixtures/wiktionary.jsonl");
 
     fn fixture() -> Scan {
-        scan_lines(FIXTURE.as_bytes(), "en", false, false).unwrap()
+        scan_lines(FIXTURE.as_bytes(), "en", false, false, &[], &[]).unwrap()
     }
 
     fn text_of<'a>(s: &'a Scan, w: &str) -> Vec<&'a str> {
@@ -319,7 +467,7 @@ mod tests {
     #[test]
     fn invalid_utf8_counts_as_malformed() {
         let data = b"{\"word\": \"a\", \"pos\": \"noun\", \"senses\": [{\"glosses\": [\"x\"]}]}\n\xff\xfe\n{\"word\": \"b\", \"pos\": \"noun\", \"senses\": [{\"glosses\": [\"y\"]}]}\n";
-        let s = scan_lines(&data[..], "en", false, false).unwrap();
+        let s = scan_lines(&data[..], "en", false, false, &[], &[]).unwrap();
         assert_eq!(s.malformed, 1);
         assert_eq!(s.entries.len(), 2);
     }
@@ -348,7 +496,7 @@ mod tests {
             .iter()
             .find(|i| i.lang.code == code)
             .is_some_and(|i| i.lang.capital_names);
-        scan_lines(data.as_bytes(), code, entry_forms, names).unwrap()
+        scan_lines(data.as_bytes(), code, entry_forms, names, &[], &[]).unwrap()
     }
 
     fn has_pair(s: &Scan, form: &str, base: &str) -> bool {
@@ -442,7 +590,7 @@ mod tests {
         let s = native(RU, "ru", false);
         assert!(text_of(&s, "Иван").is_empty());
         assert!(!text_of(&s, "да").is_empty());
-        let s = scan_lines(RU.as_bytes(), "ru", false, false).unwrap();
+        let s = scan_lines(RU.as_bytes(), "ru", false, false, &[], &[]).unwrap();
         assert!(!text_of(&s, "Иван").is_empty());
     }
 
@@ -452,6 +600,200 @@ mod tests {
         assert!(has_pair(&s, "публицисты", "публицист"));
         assert!(has_pair(&s, "публициста", "публицист"));
         assert!(!s.forms.iter().any(|(f, _)| f.contains('\u{301}')));
+    }
+
+    #[test]
+    fn category_marked_inflections_are_dropped_and_point_at_their_base() {
+        let data = concat!(
+            "{\"word\": \"cats\", \"pos\": \"noun\", \"lang_code\": \"en\", \"senses\": [{\"glosses\": [\"The plural form of cat; more than one cat.\"], \"categories\": [\"Plurals\"]}]}\n",
+            "{\"word\": \"cat\", \"pos\": \"noun\", \"lang_code\": \"en\", \"senses\": [{\"glosses\": [\"A small animal.\"], \"categories\": [{\"name\": \"Animals\"}]}]}\n",
+        );
+        let marked = scan_lines(data.as_bytes(), "en", false, false, &["Plurals"], &[]).unwrap();
+        assert!(text_of(&marked, "cats").is_empty());
+        assert!(has_pair(&marked, "cats", "cat"));
+        assert_eq!(text_of(&marked, "cat"), ["A small animal.\n"]);
+        let plain = scan_lines(data.as_bytes(), "en", false, false, &[], &[]).unwrap();
+        assert!(!text_of(&plain, "cats").is_empty() && plain.forms.is_empty());
+    }
+
+    const SIMPLE: &str = include_str!("../../tests/fixtures/wiktionary-simple.jsonl");
+    const PT: &str = include_str!("../../tests/fixtures/wiktionary-pt.jsonl");
+    const ES: &str = include_str!("../../tests/fixtures/wiktionary-es.jsonl");
+    const IT: &str = include_str!("../../tests/fixtures/wiktionary-it.jsonl");
+
+    fn scan_with(data: &str, lang: &Language) -> Scan {
+        scan_lines(
+            data.as_bytes(),
+            lang.code,
+            true,
+            lang.capital_names,
+            lang.form_categories,
+            lang.placeholders,
+        )
+        .unwrap()
+    }
+
+    fn edge(s: &Scan, lang: &Language, from: &str, to: &str) -> bool {
+        let (g, _) = Graph::build(&s.entries, &s.forms, lang);
+        let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+        g.out(id(from)).contains(&(id(to) as u32))
+    }
+
+    #[test]
+    fn simple_english_drops_inflected_entries_marked_only_by_category() {
+        let s = scan_with(SIMPLE, &SIMPLE_ENGLISH);
+        assert_eq!(s.malformed, 0);
+        for w in ["went", "Paris", "scizzors"] {
+            assert!(text_of(&s, w).is_empty(), "{w}");
+        }
+        assert_eq!(text_of(&s, "canvases"), ["plural of canvas\n"]);
+        assert!(has_pair(&s, "canvases", "canvas"));
+        assert!(has_pair(&s, "went", "go"));
+        assert!(has_pair(&s, "blues", "blue"));
+        let hit = text_of(&s, "hit");
+        assert_eq!(hit.len(), 1);
+        assert!(hit[0].contains("flirt"));
+        let blues = text_of(&s, "blues");
+        assert!(blues[0].contains("feeling of sadness") && !blues[0].contains("plural form"));
+        let plain = scan_lines(SIMPLE.as_bytes(), "en", true, false, &[], &[]).unwrap();
+        assert!(!text_of(&plain, "went").is_empty());
+    }
+
+    #[test]
+    fn a_form_sense_with_no_other_base_stays_a_definition() {
+        let s = scan_with(SIMPLE, &SIMPLE_ENGLISH);
+        assert!(text_of(&s, "hit")[0].contains("The past tense and past participle of hit."));
+        assert!(!s.forms.iter().any(|(f, b)| f == b));
+        let data = concat!(
+            "{\"word\": \"pants\", \"pos\": \"noun\", \"lang_code\": \"en\", \"senses\": [{\"glosses\": [\"Garments you wear on your legs.\"], \"categories\": [\"Plurals\"]}]}\n",
+            "{\"word\": \"pant\", \"pos\": \"verb\", \"lang_code\": \"en\", \"senses\": [{\"glosses\": [\"To breathe hard.\"]}]}\n",
+        );
+        let s = scan_lines(data.as_bytes(), "en", false, false, &["Plurals"], &[]).unwrap();
+        assert_eq!(text_of(&s, "pants"), ["Garments you wear on your legs.\n"]);
+    }
+
+    #[test]
+    fn glosses_pass_over_filler_before_the_base_and_the_base_must_be_a_headword() {
+        assert_eq!(base_after_of("The past tense of to be."), Some("be"));
+        assert_eq!(
+            base_after_of("The past participle of the verb run."),
+            Some("run")
+        );
+        assert_eq!(
+            base_after_of("The plural form of word; more than one word."),
+            Some("word")
+        );
+        assert_eq!(base_after_of("The past tense of verb."), Some("verb"));
+        let data = concat!(
+            "{\"word\": \"was\", \"pos\": \"verb\", \"lang_code\": \"en\", \"senses\": [{\"glosses\": [\"The past tense of to be.\"], \"categories\": [\"Past tense forms\"]}]}\n",
+            "{\"word\": \"ran\", \"pos\": \"verb\", \"lang_code\": \"en\", \"senses\": [{\"glosses\": [\"The past tense of run.\"], \"categories\": [\"Past tense forms\"]}]}\n",
+            "{\"word\": \"be\", \"pos\": \"verb\", \"lang_code\": \"en\", \"senses\": [{\"glosses\": [\"To exist.\"]}]}\n",
+        );
+        let cats = &["Past tense forms"];
+        let s = scan_lines(data.as_bytes(), "en", false, false, cats, &[]).unwrap();
+        assert!(has_pair(&s, "was", "be"));
+        assert!(!has_pair(&s, "ran", "run"));
+        assert_eq!(text_of(&s, "ran"), ["The past tense of run.\n"]);
+        assert!(text_of(&s, "was").is_empty());
+    }
+
+    #[test]
+    fn a_gloss_that_does_not_name_a_form_is_not_an_inflection() {
+        assert_eq!(base_after_of("Pants are a thing made of cloth"), None);
+        assert_eq!(
+            base_after_of("The third-person singular of go."),
+            Some("go")
+        );
+        assert_eq!(
+            base_after_of("A pair of pants; the plural form of pant."),
+            Some("pant")
+        );
+        assert_eq!(
+            base_after_of("Something worn by many of the people who wear the plural form of it"),
+            None
+        );
+        let data = concat!(
+            "{\"word\": \"pants\", \"pos\": \"noun\", \"lang_code\": \"en\", \"senses\": [{\"glosses\": [\"Pants are a thing made of cloth\"], \"categories\": [\"Plurals\"]}]}\n",
+            "{\"word\": \"cloth\", \"pos\": \"noun\", \"lang_code\": \"en\", \"senses\": [{\"glosses\": [\"Woven fabric.\"]}]}\n",
+        );
+        let s = scan_lines(data.as_bytes(), "en", false, false, &["Plurals"], &[]).unwrap();
+        assert_eq!(text_of(&s, "pants"), ["Pants are a thing made of cloth\n"]);
+        assert!(!has_pair(&s, "pants", "cloth"));
+    }
+
+    #[test]
+    fn simple_english_keeps_determiners_that_mention_plural() {
+        let s = scan_with(SIMPLE, &SIMPLE_ENGLISH);
+        assert!(text_of(&s, "the")[0].contains("your listener will know"));
+    }
+
+    #[test]
+    fn simple_english_resolves_an_irregular_form_through_the_pair() {
+        let mut s = scan_with(SIMPLE, &SIMPLE_ENGLISH);
+        s.entries.push(Entry::new(
+            vec!["trip".to_string()],
+            "Where the people went.".to_string(),
+        ));
+        assert!(edge(&s, &SIMPLE_ENGLISH, "go", "trip"));
+    }
+
+    #[test]
+    fn portuguese_files_names_as_capitalised_nouns_and_forms_by_form_of() {
+        let s = scan_with(PT, &PORTUGUESE);
+        assert_eq!(s.malformed, 0);
+        assert!(text_of(&s, "Silvestre").is_empty());
+        let kept = scan_lines(PT.as_bytes(), "pt", true, false, &[], &[]).unwrap();
+        assert!(!text_of(&kept, "Silvestre").is_empty());
+        assert!(text_of(&s, "livre")[0].contains("faculdade de agir"));
+        assert_eq!(text_of(&s, "livre").len(), 1);
+        assert!(has_pair(&s, "livre", "livrar"));
+        assert!(has_pair(&s, "livrasse", "livrar"));
+        assert!(text_of(&s, "do")[0].contains("contração da preposição de"));
+        assert!(text_of(&s, "pelo")[0].contains("per com o artigo"));
+    }
+
+    #[test]
+    fn portuguese_elides_d_before_an_apostrophe() {
+        let s = scan_with(PT, &PORTUGUESE);
+        assert!(edge(&s, &PORTUGUESE, "água", "ducha"));
+        let plain = Language {
+            elisions: &[],
+            ..PORTUGUESE
+        };
+        assert!(!edge(&s, &plain, "água", "ducha"));
+    }
+
+    #[test]
+    fn spanish_skips_names_by_pos_and_keeps_capitalised_nouns() {
+        let s = scan_with(ES, &SPANISH);
+        assert_eq!(s.malformed, 0);
+        assert!(text_of(&s, "Alemania").is_empty());
+        assert!(text_of(&s, "Papa")[0].contains("Grafía alternativa"));
+        assert!(text_of(&s, "del")[0].contains("Contracción de la preposición"));
+        assert!(has_pair(&s, "libros", "libro"));
+        assert!(has_pair(&s, "libro", "librar"));
+        assert_eq!(text_of(&s, "libro").len(), 1);
+    }
+
+    #[test]
+    fn italian_elisions_link_a_gloss_to_the_elided_headword() {
+        let s = scan_with(IT, &ITALIAN);
+        assert_eq!(s.malformed, 0);
+        assert!(text_of(&s, "Italia").is_empty());
+        assert!(!text_of(&s, "Digitale").is_empty());
+        assert!(text_of(&s, "Numididi").is_empty());
+        let kept = scan_lines(IT.as_bytes(), "it", true, false, &[], &[]).unwrap();
+        assert!(!text_of(&kept, "Numididi").is_empty());
+        assert!(text_of(&s, "dello")[0].contains("contrazione di di e lo"));
+        assert!(has_pair(&s, "libri", "libro"));
+        let (g, _) = Graph::build(&s.entries, &s.forms, &ITALIAN);
+        assert!(g.words.contains(&"Digitale".to_string()));
+        assert!(edge(&s, &ITALIAN, "anno", "febbraio"));
+        let plain = Language {
+            elisions: &[],
+            ..ITALIAN
+        };
+        assert!(!edge(&s, &plain, "anno", "febbraio"));
     }
 
     #[test]
@@ -475,17 +817,41 @@ mod tests {
     }
 
     fn linked(lang: &Language, data: &str, from: &str, to: &str, entry_forms: bool) -> bool {
-        let s = scan_lines(data.as_bytes(), lang.code, entry_forms, lang.capital_names).unwrap();
+        let s = scan_lines(
+            data.as_bytes(),
+            lang.code,
+            entry_forms,
+            lang.capital_names,
+            lang.form_categories,
+            lang.placeholders,
+        )
+        .unwrap();
         let (g, _) = Graph::build(&s.entries, &s.forms, lang);
         let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
         g.out(id(from)).contains(&(id(to) as u32))
     }
 
     fn drops_name_keeps_word(lang: &Language, data: &str, name: &str, word: &str) {
-        let kept = scan_lines(data.as_bytes(), lang.code, false, lang.capital_names).unwrap();
+        let kept = scan_lines(
+            data.as_bytes(),
+            lang.code,
+            false,
+            lang.capital_names,
+            lang.form_categories,
+            lang.placeholders,
+        )
+        .unwrap();
         assert!(text_of(&kept, name).is_empty(), "{name}");
         assert!(!text_of(&kept, word).is_empty(), "{word}");
-        let all = scan_lines(data.as_bytes(), lang.code, false, false).unwrap();
+        let all = scan_lines(
+            data.as_bytes(),
+            lang.code,
+            false,
+            false,
+            lang.form_categories,
+            lang.placeholders,
+        )
+        .unwrap();
         assert!(!text_of(&all, name).is_empty(), "{name}");
     }
 
@@ -546,7 +912,7 @@ mod tests {
             capital_names: false,
             ..CZECH
         };
-        let s = scan_lines(CS.as_bytes(), "cs", false, false).unwrap();
+        let s = scan_lines(CS.as_bytes(), "cs", false, false, &[], &[]).unwrap();
         let (g, _) = Graph::build(&s.entries, &[], &kept);
         assert!(g.words.iter().any(|w| w == "Hannover"));
         assert!(!g.words.iter().any(|w| w == "hannover"));
