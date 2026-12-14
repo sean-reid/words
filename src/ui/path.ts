@@ -5,6 +5,12 @@ import { attachSearch } from "./search";
 export interface PathContext {
   data: Dataset;
   onPath?(ids: number[] | null): void;
+  /** The page-wide function words setting; without one the toggle keeps its own state. */
+  functionWords?: {
+    get(): boolean;
+    set(include: boolean): void;
+    subscribe(listener: (include: boolean) => void): () => void;
+  };
 }
 
 export interface PathFinder {
@@ -38,11 +44,12 @@ export function attachPath(el: HTMLElement, ctx: PathContext): PathFinder {
   const a = field("From", "from");
   const b = field("To", "to");
 
-  const skip = document.createElement("input");
-  skip.type = "checkbox";
+  const include = document.createElement("input");
+  include.type = "checkbox";
+  include.checked = ctx.functionWords?.get() ?? false;
   const toggle = document.createElement("label");
   toggle.className = "ws-toggle";
-  toggle.append(skip, " Skip function words");
+  toggle.append(include, " Include function words");
 
   const result = document.createElement("p");
   result.className = "ws-result";
@@ -59,7 +66,7 @@ export function attachPath(el: HTMLElement, ctx: PathContext): PathFinder {
   const run = () => {
     if (from < 0 || to < 0) return;
     const path = shortestPath(data.graph, from, to, {
-      skipFunctionWords: skip.checked ? data.metrics : undefined,
+      skipFunctionWords: include.checked ? undefined : data.metrics,
     });
     if (!path) {
       result.textContent = `No path from ${data.words.word(from)} to ${data.words.word(to)}.`;
@@ -106,7 +113,16 @@ export function attachPath(el: HTMLElement, ctx: PathContext): PathFinder {
   };
   a.input.addEventListener("input", editFrom);
   b.input.addEventListener("input", editTo);
-  skip.addEventListener("change", run);
+  const toggled = () => {
+    ctx.functionWords?.set(include.checked);
+    run();
+  };
+  include.addEventListener("change", toggled);
+  const offSetting = ctx.functionWords?.subscribe((value) => {
+    if (include.checked === value) return;
+    include.checked = value;
+    run();
+  });
 
   el.classList.add("ws-path");
   el.replaceChildren(a.wrap, b.wrap, toggle, result);
@@ -122,9 +138,10 @@ export function attachPath(el: HTMLElement, ctx: PathContext): PathFinder {
     destroy() {
       offFrom();
       offTo();
+      offSetting?.();
       a.input.removeEventListener("input", editFrom);
       b.input.removeEventListener("input", editTo);
-      skip.removeEventListener("change", run);
+      include.removeEventListener("change", toggled);
       el.replaceChildren();
     },
   };

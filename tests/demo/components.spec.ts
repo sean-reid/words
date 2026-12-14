@@ -85,11 +85,16 @@ test("search, word view, list links and the path finder", async ({
   await from.press("Enter");
   await expect(result).toHaveText("No path from gloom to light.");
 
-  await page.getByLabel("Skip function words").check();
+  const include = page.getByLabel("Include function words");
+  await expect(include).not.toBeChecked();
   await from.fill("of");
   await from.press("Enter");
   await to.fill("gloom");
   await to.press("Enter");
+  await expect(result).toHaveText("of → gloom");
+  const shown = await result.locator("a").first().elementHandle();
+  await include.check();
+  await expect.poll(() => shown!.evaluate((a) => a.isConnected)).toBe(false);
   await expect(result).toHaveText("of → gloom");
 
   await find.fill("sun");
