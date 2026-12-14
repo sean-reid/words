@@ -116,7 +116,7 @@ function cycles(meta: Meta): string {
       : "";
   return section(
     "Cycles",
-    `<div class="big">${plural(meta.two_cycles, "mutual definition")}</div><p>${plural(meta.three_cycles, "three-word loop")}.${loop}</p>`,
+    `<div class="big">${plural(meta.two_cycles, "pair of words", "pairs of words")} that define each other</div><p>${plural(meta.three_cycles, "loop of three words", "loops of three words")}.${loop}</p>`,
   );
 }
 
@@ -143,7 +143,7 @@ export function summary(meta: Meta, functionWords: boolean): string {
     ),
     section(
       "The kernel",
-      `<div class="big">${plural(meta.kernel, "word")}</div><p>Remove every word that defines nothing, then repeat until nothing more falls away. What is left is the kernel; ${num(meta.core)} of its words can each reach every other by following definitions.</p>`,
+      `<div class="big">${plural(meta.kernel, "word")}</div><p>Remove every word that defines nothing, then repeat until nothing more falls away. What is left is the kernel.</p><p>Inside it is the core, ${num(meta.core)} words that can each reach every other by following definitions.</p>`,
     ),
     section(
       "Grounding set",

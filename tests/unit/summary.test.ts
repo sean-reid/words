@@ -57,6 +57,22 @@ describe.skipIf(!out)(
       expect(rings(meta, true).split("</li>").length).toBeGreaterThan(1);
     });
 
+    it("counts the pairs that define each other in plain words", () => {
+      const html = summary(meta, false);
+      expect(html).toContain(
+        `<span class="num">${n(meta.two_cycles)}</span> pairs of words that define each other</div>`,
+      );
+      expect(html).toContain("loops of three words");
+      expect(html).not.toContain("mutual");
+    });
+
+    it("names the core apart from the kernel count", () => {
+      const html = summary(meta, false);
+      expect(html).toContain(
+        `Inside it is the core, <span class="num">${n(meta.core)}</span> words`,
+      );
+    });
+
     it("offers each set as a toggle with its count", () => {
       const html = legend(meta, { set: findSet("core")!, word: null });
       const keys = [...html.matchAll(/data-set="([^"]+)"/g)].map((m) => m[1]);
