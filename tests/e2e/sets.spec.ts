@@ -153,14 +153,14 @@ const accent = async (page: Page) => {
     (d, w, h, a) => {
       let n = 0;
       for (let y = Math.max(0, a.top); y < Math.min(h, a.bottom); y++) {
-        for (let x = 0; x < w; x++) {
+        for (let x = Math.max(0, a.left); x < Math.min(w, a.right); x++) {
           const i = 4 * (y * w + x);
           if (d[i]! - d[i + 1]! > 60 && d[i]! - d[i + 2]! > 60) n++;
         }
       }
       return n;
     },
-    { top: area.top, bottom: area.bottom },
+    area,
   );
 };
 
