@@ -19,39 +19,50 @@ env:
   CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || '860e267e26cbf52bdca301d114b3c203' }}
 
 jobs:
-  tip:
+  newer:
     if: >-
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: read
     outputs:
-      current: ${{ steps.tip.outputs.current }}
+      deploy: ${{ steps.newer.outputs.deploy }}
     steps:
-      - id: tip
+      - id: newer
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-          if [ -z "$tip" ]; then
-            echo "::error::could not read the tip of main"
-            exit 1
+          live=""
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=production&per_page=30" --jq '.[].id'); do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0].state // ""')
+            if [ "$state" = "success" ]; then
+              live=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id" --jq .sha)
+              break
+            fi
+          done
+          if [ -z "$live" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          if [ "$tip" = "$SHA" ]; then
-            echo "current=true" >> "$GITHUB_OUTPUT"
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$live...$SHA" --jq .status)
+          if [ "$status" = "ahead" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
           else
-            echo "current=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::main is at $tip, not $SHA; the ci run for $tip deploys it"
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::production already runs $live, which $SHA is not ahead of ($status)"
           fi
 
   deploy:
-    needs: tip
+    needs: newer
     if: >-
       always() &&
       ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-       needs.tip.outputs.current == 'true')
+       needs.newer.outputs.deploy == 'true')
     runs-on: ubuntu-latest
     environment:
       name: production
