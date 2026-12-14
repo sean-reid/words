@@ -28,7 +28,7 @@ export function indexPage(
 }
 
 export function dictPage(d: DictSummary): string {
-  return `<div class="dict"><div class="mapwrap"><div id="map"><div class="progress" id="progress" role="status"></div></div><div class="legend" id="legend"></div></div><aside><div id="word"></div><section id="path-section" hidden><h2>Shortest path</h2><div id="path"></div></section><h1 tabindex="-1">${esc(d.name)}</h1><p class="lede">${LEDE}</p><div id="summary"></div><div id="foot"></div></aside></div>`;
+  return `<div class="dict"><div class="mapwrap"><div id="map"><div class="progress" id="progress" role="status"></div></div><div class="legend" id="legend" role="group" aria-label="Show one set of words on the map"></div></div><aside><div id="word"></div><section id="path-section" hidden><h2>Shortest path</h2><div id="path"></div></section><section id="set" hidden></section><h1 tabindex="-1">${esc(d.name)}</h1><p class="lede">${LEDE}</p><div id="summary"></div><div id="foot"></div></aside></div>`;
 }
 
 export const notFoundPage = (): string =>

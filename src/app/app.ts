@@ -9,9 +9,18 @@ import {
 } from "./pages";
 import { mountPicker } from "./picker";
 import { shortName } from "./registry";
-import { type Cause, type Route, startRouter } from "./router";
-import { dataset, route as routeStore, settings } from "./state";
-import { footer, legend, ranks, rings, summary } from "./summary";
+import { type Cause, type Route, carrySearch, startRouter } from "./router";
+import { parseSelection, sameSelection, setSearch } from "./sets";
+import { activeSet, dataset, route as routeStore, settings } from "./state";
+import {
+  fitBar,
+  footer,
+  legend,
+  markBar,
+  ranks,
+  rings,
+  summary,
+} from "./summary";
 
 const loader = createLoader();
 
@@ -95,8 +104,57 @@ export function startApp(): void {
     }
   }
 
+  const fit = new ResizeObserver(() => {
+    const box = $("legend");
+    if (box) fitBar(box);
+  });
+
+  const markPressed = () => {
+    const key = activeSet.get()?.set.key;
+    markBar(main, activeSet.get());
+    for (const b of main.querySelectorAll<HTMLElement>(
+      "[aria-pressed][data-set]",
+    )) {
+      const on =
+        b.dataset.set === key ||
+        (b.dataset.set === "islands" && key === "island");
+      b.setAttribute("aria-pressed", String(on));
+    }
+  };
+
+  main.addEventListener("click", (e) => {
+    const more = (e.target as Element).closest<HTMLElement>("[data-expand]");
+    if (more) {
+      const chain = more.closest("section")!.querySelector(".chain")!;
+      const open = more.getAttribute("aria-expanded") !== "true";
+      chain.querySelector<HTMLElement>("[data-rest]")!.hidden = !open;
+      chain.querySelector<HTMLElement>("[data-gap]")!.hidden = open;
+      more.setAttribute("aria-expanded", String(open));
+      more.dataset.label ??= more.innerHTML;
+      if (open) more.textContent = "Show fewer";
+      else more.innerHTML = more.dataset.label;
+      return;
+    }
+    const b = (e.target as Element).closest<HTMLElement>("button[data-set]");
+    if (!b) return;
+    const key = b.dataset.set!;
+    const word = b.dataset.word ?? null;
+    const cur = activeSet.get();
+    const same = cur?.set.key === key && cur.word === word;
+    router.navigate(location.pathname + (same ? "" : setSearch(key, word)));
+    const map = $("map");
+    if (!same && map && map.getBoundingClientRect().top < 0) {
+      map.scrollIntoView({ block: "start" });
+    }
+  });
+
   function mountSummary(meta: Meta): void {
-    $("legend")!.innerHTML = legend(meta);
+    const legendBox = $("legend")!;
+    legendBox.innerHTML = legend(meta, activeSet.get());
+    fit.disconnect();
+    fit.observe(legendBox);
+    for (const name of legendBox.querySelectorAll(".bar [data-band] > span"))
+      fit.observe(name);
     $("summary")!.innerHTML = summary(meta, settings.get().functionWords);
     $("foot")!.innerHTML = footer(meta);
     const box = $<HTMLInputElement>("function-words")!;
@@ -104,11 +162,17 @@ export function startApp(): void {
       settings.set({ functionWords: box.checked }),
     );
     unsubscribe?.();
-    unsubscribe = settings.subscribe(({ functionWords }) => {
+    const stopSettings = settings.subscribe(({ functionWords }) => {
       box.checked = functionWords;
       $("ranks")!.innerHTML = ranks(meta, functionWords);
       $("rings")!.innerHTML = rings(meta, functionWords);
     });
+    const stopSet = activeSet.subscribe(markPressed);
+    markPressed();
+    unsubscribe = () => {
+      stopSettings();
+      stopSet();
+    };
   }
 
   async function load(id: string, mine: number): Promise<void> {
@@ -148,10 +212,14 @@ export function startApp(): void {
           word: $("word")!,
           path: $("path")!,
           search,
-          navigate: (path, replace) => router.navigate(path, replace),
+          navigate: (path, replace) =>
+            router.navigate(carrySearch(path, location), replace),
           leave: (path) => router.leave(path),
           route: routeStore,
           settings,
+          set: $("set")!,
+          activeSet,
+          clearSet: () => router.navigate(location.pathname, true),
         },
         data,
       );
@@ -202,8 +270,14 @@ export function startApp(): void {
   }
 
   function render(r: Route, why: Cause): void {
+    const sameView =
+      current.kind === r.kind &&
+      (r.kind === "word" || r.kind === "dict") &&
+      JSON.stringify(current) === JSON.stringify(r);
     current = r;
-    cause = why;
+    cause = sameView ? "pop" : why;
+    const sel = parseSelection(location.search);
+    if (!sameSelection(sel, activeSet.get())) activeSet.set(sel);
     const mine = ++token;
     routeStore.set(r);
     picker.close();

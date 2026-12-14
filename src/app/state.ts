@@ -1,4 +1,5 @@
 import type { Dataset } from "./data";
+import type { Selection } from "./sets";
 import type { Route } from "./router";
 
 export interface Store<T> {
@@ -27,3 +28,4 @@ export function createStore<T>(initial: T): Store<T> {
 export const settings = createStore({ functionWords: false });
 export const route = createStore<Route>({ kind: "index" });
 export const dataset = createStore<Dataset | null>(null);
+export const activeSet = createStore<Selection | null>(null);

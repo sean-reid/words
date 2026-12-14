@@ -18,7 +18,13 @@ import {
 import { layoutCaptions, spreadRadii } from "./captions";
 import { attachInput } from "./input";
 import { NEIGHBOURHOOD_CAP, neighbourhood, rankOf } from "./neighbourhood";
-import { type Palette, type Renderer, type Rgb, createRenderer } from "./gl";
+import {
+  type Highlight,
+  type Palette,
+  type Renderer,
+  type Rgb,
+  createRenderer,
+} from "./gl";
 import { Collider, labelBudget } from "./labels";
 import { requestRareHan } from "./rare-han";
 
@@ -38,6 +44,8 @@ export { NEIGHBOURHOOD_CAP };
 
 export interface MapOptions {
   hideFunctionWords?: boolean;
+  /** Words outside this set dim and go unlabelled. */
+  highlight?: Highlight | null;
   /** Words shorter than this many letters get no label. Default 3. */
   minLabel?: number;
   /** Asks for the Words Han face when a label needs it. */
@@ -92,6 +100,7 @@ export function createMap(
   let anim = 0;
   let destroyed = false;
   let rank: Uint32Array | undefined;
+  let uploaded: Uint8Array | null = null;
   let pick: (id: number | null) => void = () => {};
   const grid: Grid = buildGrid(data.xy, n);
   const rules = ruleRadii(ringRadii(data.xy, data.band));
@@ -165,6 +174,7 @@ export function createMap(
   const build = () => {
     renderer = createRenderer(canvas, data);
     renderer.setNeighbourhood(selected, neighbours(selected));
+    renderer.setMarks(uploaded);
   };
 
   const schedule = () => {
@@ -183,6 +193,7 @@ export function createMap(
       height,
       dpr,
       hideFunction: !!options.hideFunctionWords,
+      highlight: options.highlight ?? null,
       palette: theme.palette,
     });
     drawOverlay(k);
@@ -260,13 +271,20 @@ export function createMap(
         h: size * 1.5,
       });
     }
+    const hl = options.highlight;
+    const outside = (id: number) =>
+      !!hl &&
+      (hl.marks
+        ? !hl.marks[id]
+        : !((hl.bands >> data.band[id]!) & 1) && !(data.flags[id]! & hl.flags));
     const consider = (id: number): boolean => {
+      if (outside(id)) return false;
       if (wordOf(id).length < (options.minLabel ?? 3)) return false;
       visible++;
       if (
         id !== selected &&
         !onPath?.has(id) &&
-        label(id, fontPlain, css.ink, 0)
+        label(id, fontPlain, hl?.accent ? css.accent : css.ink, 0)
       )
         shown++;
       return shown >= budget || visible >= 1500;
@@ -508,6 +526,8 @@ export function createMap(
     setOptions(o) {
       if (destroyed) return;
       options = { ...options, ...o };
+      const marks = options.highlight?.marks ?? null;
+      if (marks !== uploaded) renderer.setMarks((uploaded = marks));
       schedule();
     },
     onPick(cb) {

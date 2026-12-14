@@ -1,20 +1,70 @@
 import type { Meta } from "./data";
 import { wordHref } from "../ui/context";
-import { esc, num, plural } from "./html";
+import { esc, fmt, num, plural } from "./html";
+import { fadesBar, findSet, spansBand, type Selection } from "./sets";
 
-export const BAND_NAMES = [
-  "Core",
-  "Kernel",
-  "Used",
-  "Never used",
-  "Unreachable",
-];
+const BAR = ["core", "kernel-rest", "used", "never-used", "unreachable"];
 
-export function legend(meta: Meta): string {
-  return BAND_NAMES.map(
-    (name, i) =>
-      `<span style="--sw: var(--grey-${i})">${name} ${num(meta.bands[i] ?? 0)}</span>`,
+function pressed(active: Selection | null, key: string): string {
+  return `data-set="${key}" aria-pressed="${active?.set.key === key}"`;
+}
+
+const fades = (active: Selection | null): boolean =>
+  !!active && fadesBar(active.set);
+const inBar = (active: Selection | null, band: number): boolean =>
+  !fades(active) || spansBand(active!.set, band);
+
+/** Fades the bar segments outside the selection, leaving the ones it covers at full strength. */
+export function markBar(root: ParentNode, active: Selection | null): void {
+  const bar = root.querySelector<HTMLElement>(".bar");
+  if (!bar) return;
+  for (const b of root.querySelectorAll<HTMLElement>(
+    "[data-band], [data-twin]",
+  )) {
+    b.dataset.in = String(
+      inBar(active, Number(b.dataset.band ?? b.dataset.twin)),
+    );
+  }
+}
+
+export function legend(meta: Meta, active: Selection | null): string {
+  const share = (n: number) => ((100 * n) / Math.max(1, meta.nodes)).toFixed(3);
+  const label = (key: string) => {
+    const set = findSet(key)!;
+    return `${set.name} <span class="num">${num(set.count(meta))}</span>`;
+  };
+  const segments = BAR.map((key, i) => {
+    const count = findSet(key)!.count(meta);
+    return `<button type="button" ${pressed(active, key)} data-band="${i}" data-in="${inBar(active, i)}" style="--sw: var(--grey-${i}); --lc: var(--grey-${i}-label); flex-grow: ${count}" aria-label="${findSet(key)!.name}, ${fmt(count)} words"><span>${label(key)}</span></button>`;
+  }).join("");
+  const twins = BAR.map(
+    (key, i) =>
+      `<button type="button" class="twin" ${pressed(active, key)} data-twin="${i}" data-in="${inBar(active, i)}" style="--sw: var(--grey-${i})" hidden>${label(key)}</button>`,
   ).join("");
+  const islands = meta.islands.length
+    ? `<button type="button" class="chip" data-set="islands" aria-pressed="${active?.set.key === "islands" || active?.set.key === "island"}">Islands <span class="num">${num(meta.islands.length)}</span></button>`
+    : "";
+  return `<div class="over"><button type="button" class="tab" ${pressed(active, "kernel")} style="--w: ${share(meta.kernel)}%">${label("kernel")}</button></div><div class="bar">${segments}</div><div class="under" style="--g: ${share(meta.grounding_set)}%"><button type="button" class="rule" ${pressed(active, "grounding")}>${label("grounding")}</button>${twins}${islands}</div>`;
+}
+
+/** Hides each segment's label that its segment is too narrow for, and shows its twin under the bar. */
+export function fitBar(root: ParentNode): void {
+  for (const b of root.querySelectorAll<HTMLElement>(".bar [data-band]")) {
+    const name = b.firstElementChild as HTMLElement;
+    const fits = name.offsetWidth + 12 <= b.clientWidth;
+    b.dataset.fits = String(fits);
+    if (fits) {
+      b.removeAttribute("aria-hidden");
+      b.removeAttribute("tabindex");
+    } else {
+      b.setAttribute("aria-hidden", "true");
+      b.tabIndex = -1;
+    }
+    const twin = root.querySelector<HTMLElement>(
+      `[data-twin="${b.dataset.band}"]`,
+    );
+    if (twin) twin.hidden = fits;
+  }
 }
 
 const section = (title: string, body: string): string =>
@@ -44,15 +94,29 @@ export function rings(meta: Meta, functionWords: boolean): string {
     .join("");
 }
 
+const ARROW = " <i>→</i> ";
+const HEAD = 12;
+
+export function chainHtml(dict: string, chain: string[]): string {
+  const items = [...chain, chain[0]!].map((w) => wordLink(dict, w));
+  if (chain.length <= HEAD + 2) return items.join(ARROW);
+  const middle = items.slice(HEAD, -1).join(ARROW);
+  return `${items.slice(0, HEAD).join(ARROW)}<span data-gap>${ARROW}…</span><span data-rest hidden>${ARROW}${middle}</span>${ARROW}${items.at(-1)}`;
+}
+
 function cycles(meta: Meta): string {
   const chain = meta.longest_shortest_cycle;
+  const more =
+    chain.length > HEAD + 2
+      ? `<button type="button" class="show" data-expand aria-expanded="false">Show all ${num(chain.length)} words</button> `
+      : "";
   const loop =
     chain.length > 0
-      ? ` The longest of the shortest loops takes ${chain.length} steps:</p><p class="chain">${[...chain, chain[0]!].map(esc).join(" <i>→</i> ")}`
+      ? ` The longest of the shortest loops takes ${chain.length} steps:</p><p class="chain">${chainHtml(meta.id, chain)}</p><p>${more}<button type="button" class="show" data-set="cycle" aria-pressed="false">Show on map</button>`
       : "";
   return section(
     "Cycles",
-    `<div class="big">${plural(meta.two_cycles, "mutual definition")}</div><p>${plural(meta.three_cycles, "three-word loop")}.${loop}</p>`,
+    `<div class="big">${plural(meta.two_cycles, "pair of words", "pairs of words")} that define each other</div><p>${plural(meta.three_cycles, "loop of three words", "loops of three words")}.${loop}</p>`,
   );
 }
 
@@ -67,7 +131,7 @@ function islands(meta: Meta): string {
     : "";
   return section(
     "Islands",
-    `<div class="big">${plural(n, "island")}</div>${note && `<p>${note}</p>`}`,
+    `<div class="big">${plural(n, "island")}</div>${note && `<p>${note}</p>`}${n > 0 ? `<p><button type="button" class="show" data-set="islands" aria-pressed="false">Show on map</button></p>` : ""}`,
   );
 }
 
@@ -79,7 +143,7 @@ export function summary(meta: Meta, functionWords: boolean): string {
     ),
     section(
       "The kernel",
-      `<div class="big">${plural(meta.kernel, "word")}</div><p>Remove every word that defines nothing, then repeat until nothing more falls away. What is left is the kernel; ${num(meta.core)} of its words can each reach every other by following definitions.</p>`,
+      `<div class="big">${plural(meta.kernel, "word")}</div><p>Remove every word that defines nothing, then repeat until nothing more falls away. What is left is the kernel.</p><p>Inside it is the core, ${num(meta.core)} words that can each reach every other by following definitions.</p>`,
     ),
     section(
       "Grounding set",

@@ -2,7 +2,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Meta } from "../../src/app/data";
-import { footer, legend, ranks, rings, summary } from "../../src/app/summary";
+import { findSet, SETS } from "../../src/app/sets";
+import {
+  chainHtml,
+  footer,
+  legend,
+  ranks,
+  rings,
+  summary,
+} from "../../src/app/summary";
 
 const out = process.env.WORDGRAPH_OUT;
 const n = (x: number) => x.toLocaleString("en-US");
@@ -49,12 +57,42 @@ describe.skipIf(!out)(
       expect(rings(meta, true).split("</li>").length).toBeGreaterThan(1);
     });
 
-    it("lists a band count for each ring", () => {
-      const html = legend(meta);
-      meta.bands.forEach((b, i) => {
-        expect(html).toContain(`var(--grey-${i})`);
-        expect(html).toContain(`<span class="num">${n(b)}</span>`);
-      });
+    it("counts the pairs that define each other in plain words", () => {
+      const html = summary(meta, false);
+      expect(html).toContain(
+        `<span class="num">${n(meta.two_cycles)}</span> pairs of words that define each other</div>`,
+      );
+      expect(html).toContain("loops of three words");
+      expect(html).not.toContain("mutual");
+    });
+
+    it("names the core apart from the kernel count", () => {
+      const html = summary(meta, false);
+      expect(html).toContain(
+        `Inside it is the core, <span class="num">${n(meta.core)}</span> words`,
+      );
+    });
+
+    it("offers each set as a toggle with its count", () => {
+      const html = legend(meta, { set: findSet("core")!, word: null });
+      const keys = [...html.matchAll(/data-set="([^"]+)"/g)].map((m) => m[1]);
+      expect(new Set(keys)).toEqual(
+        new Set([
+          ...SETS.map((s) => s.key),
+          ...(meta.islands.length ? ["islands"] : []),
+        ]),
+      );
+      expect(html.match(/data-twin=/g)).toHaveLength(5);
+      const g = ((100 * meta.grounding_set) / meta.nodes).toFixed(3);
+      expect(html).toContain(`--g: ${g}%`);
+      expect(html.match(/<button[^>]*data-twin[^>]* hidden>/g)).toHaveLength(5);
+      expect(html).toContain('data-set="core" aria-pressed="true"');
+      expect(html).toContain('data-set="kernel" aria-pressed="false"');
+      for (const s of SETS) {
+        expect(html).toContain(`data-set="${s.key}"`);
+        expect(html).toContain(`<span class="num">${n(s.count(meta))}</span>`);
+      }
+      expect(legend(meta, null)).not.toContain('aria-pressed="true"');
     });
 
     it("links the source, the reference and the code, and states the licence", () => {
@@ -156,5 +194,26 @@ describe("word links in the lists", () => {
     expect(rings(meta, false)).toBe(
       '<li><a href="/d/%2E%2E">..</a>, <a href="/d/a%20b">a b</a></li>',
     );
+  });
+});
+
+describe("chainHtml", () => {
+  const words = Array.from({ length: 40 }, (_, i) => `w${i}`);
+  const links = (html: string) => html.match(/<a /g)?.length ?? 0;
+
+  it("shows a short loop whole, closing on the first word", () => {
+    const html = chainHtml("d", words.slice(0, 5));
+    expect(links(html)).toBe(6);
+    expect(html).not.toContain("data-rest");
+  });
+
+  it("keeps the head and the closing word and hides the rest of a long loop", () => {
+    const html = chainHtml("d", words);
+    expect(links(html)).toBe(41);
+    const rest = html.slice(html.indexOf("<span data-rest hidden>"));
+    expect(rest).toContain("w39");
+    expect(html.indexOf("w11")).toBeLessThan(html.indexOf("data-gap"));
+    expect(html.indexOf("w12")).toBeGreaterThan(html.indexOf("data-rest"));
+    expect(html.endsWith(`>w0</a>`)).toBe(true);
   });
 });

@@ -1,5 +1,6 @@
 import "../ui/word.css";
 import { findWord } from "../data/lookup";
+import { componentsOf } from "../graph/components";
 import { createMap, type MapData, type MapView } from "../map";
 import { dictHref, langOf, wordHref } from "../ui/context";
 import { attachPath } from "../ui/path";
@@ -10,6 +11,8 @@ import { neighbours } from "../graph/neighbours";
 import type { Dataset } from "./data";
 import type { Route } from "./router";
 import type { Store } from "./state";
+import type { Selection } from "./sets";
+import { mountSetList } from "./setlist";
 
 export interface Host {
   map: HTMLElement;
@@ -20,6 +23,9 @@ export interface Host {
   leave(path: string): void;
   route: Store<Route>;
   settings: Store<{ functionWords: boolean }>;
+  set: HTMLElement;
+  activeSet: Store<Selection | null>;
+  clearSet(): void;
 }
 
 function mapData({ words, graph, metrics, layout }: Dataset): MapData {
@@ -117,10 +123,18 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
       : go(wordHref(dict, data.words.word(id)), { viaMap: true, reveal: true }),
   );
 
+  let loopDrawn = false;
+  let loopWanted = false;
+  let pathIds: number[] | null = null;
   const section = host.path.closest("section");
   const finder = attachPath(host.path, {
     data: ui,
-    onPath: (ids) => map?.showPath(ids),
+    onPath: (ids) => {
+      pathIds = ids;
+      if (loopDrawn && !ids) return;
+      loopDrawn = false;
+      map?.showPath(ids);
+    },
     functionWords: {
       get: () => host.settings.get().functionWords,
       set: (functionWords) => host.settings.set({ functionWords }),
@@ -148,6 +162,70 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
   const neighboursOf = memo(CACHED, (id: number) =>
     neighbours(data.graph, data.metrics, id),
   );
+
+  const renderSet = mountSetList(host.set, data);
+  const marksFor = memo(1, (key: string): Uint8Array | null => {
+    const [view, word] = key.split("\n") as [string, string];
+    const c = componentsOf(data.graph);
+    const marks = new Uint8Array(data.words.n);
+    if (view === "islands") {
+      for (let i = 0; i < marks.length; i++) marks[i] = c.label[i]! > 0 ? 1 : 0;
+      return marks;
+    }
+    const id = findWord(data.words, word);
+    if (id < 0 || c.label[id] === 0) return null;
+    for (let i = 0; i < marks.length; i++)
+      marks[i] = c.label[i] === c.label[id] ? 1 : 0;
+    return marks;
+  });
+  const paintSet = () => {
+    const sel = host.activeSet.get();
+    const hide = !host.settings.get().functionWords;
+    const view = sel?.set.key;
+    const marks =
+      view === "islands" || view === "island"
+        ? marksFor(`${view}\n${sel!.word ?? ""}`)
+        : null;
+    if (view === "island" && !marks) {
+      host.clearSet();
+      return;
+    }
+    const special = view === "cycle" || view === "islands" || view === "island";
+    map?.setOptions({
+      highlight: marks
+        ? { bands: 0, flags: 0, accent: true, marks }
+        : sel && !special
+          ? {
+              bands: sel.set.bands,
+              flags: sel.set.flags,
+              accent: sel.set.accent,
+            }
+          : null,
+    });
+    if ((view === "cycle") !== loopWanted) {
+      loopWanted = view === "cycle";
+      if (loopWanted) {
+        const ids = data.meta.longest_shortest_cycle.map((w) =>
+          findWord(data.words, w),
+        );
+        if (ids.every((i) => i >= 0)) {
+          map?.showPath([...ids, ids[0]!]);
+          loopDrawn = true;
+        }
+      } else if (loopDrawn) {
+        map?.showPath(pathIds);
+        loopDrawn = false;
+      }
+    }
+    renderSet({ selection: sel, hideFunction: hide });
+  };
+  onExit(host.activeSet.subscribe(paintSet));
+  onExit(host.settings.subscribe(paintSet));
+  onExit(() => {
+    host.set.hidden = true;
+    host.set.replaceChildren();
+  });
+  paintSet();
 
   let shown = -2;
   const paint = () => {
