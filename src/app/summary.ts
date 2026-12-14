@@ -1,7 +1,7 @@
 import type { Meta } from "./data";
 import { wordHref } from "../ui/context";
 import { esc, fmt, num, plural } from "./html";
-import { findSet, type Selection } from "./sets";
+import { fadesBar, findSet, spansBand, type Selection } from "./sets";
 
 const BAR = ["core", "kernel-rest", "used", "never-used", "unreachable"];
 
@@ -9,12 +9,27 @@ function pressed(active: Selection | null, key: string): string {
   return `data-set="${key}" aria-pressed="${active?.set.key === key}"`;
 }
 
+const fades = (active: Selection | null): boolean =>
+  !!active && fadesBar(active.set);
+const inBar = (active: Selection | null, band: number): boolean =>
+  !fades(active) || spansBand(active!.set, band);
+
+/** Fades the bar segments outside the selection, leaving the ones it covers at full strength. */
+export function markBar(root: ParentNode, active: Selection | null): void {
+  const bar = root.querySelector<HTMLElement>(".bar");
+  if (!bar) return;
+  bar.toggleAttribute("data-on", fades(active));
+  for (const b of bar.querySelectorAll<HTMLElement>("[data-band]")) {
+    b.dataset.in = String(inBar(active, Number(b.dataset.band)));
+  }
+}
+
 export function legend(meta: Meta, active: Selection | null): string {
   const share = (n: number) => ((100 * n) / Math.max(1, meta.nodes)).toFixed(3);
   const segments = BAR.map((key, i) => {
     const set = findSet(key)!;
     const count = set.count(meta);
-    return `<button type="button" ${pressed(active, key)} style="--sw: var(--grey-${i}); flex-grow: ${count}" aria-label="${set.name}, ${fmt(count)} words"></button>`;
+    return `<button type="button" ${pressed(active, key)} data-band="${i}" data-in="${inBar(active, i)}" style="--sw: var(--grey-${i}); flex-grow: ${count}" aria-label="${set.name}, ${fmt(count)} words"></button>`;
   }).join("");
   const keys = BAR.map((key, i) => {
     const set = findSet(key)!;
@@ -24,7 +39,7 @@ export function legend(meta: Meta, active: Selection | null): string {
     const set = findSet(key)!;
     return `<button type="button" class="bracket ${key}" ${pressed(active, key)} style="--w: ${share(width)}%">${set.name} <span class="num">${num(set.count(meta))}</span></button>`;
   };
-  return `<div class="bar"${active ? " data-on" : ""}>${segments}</div><ul class="keys">${keys}</ul>${bracket("kernel", meta.kernel)}${bracket("grounding", meta.grounding_set)}`;
+  return `<div class="bar"${fades(active) ? " data-on" : ""}>${segments}</div><ul class="keys">${keys}</ul>${bracket("kernel", meta.kernel)}${bracket("grounding", meta.grounding_set)}`;
 }
 
 const section = (title: string, body: string): string =>

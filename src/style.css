@@ -351,7 +351,7 @@ header {
   background: var(--sw);
 }
 
-.bar[data-on] button[aria-pressed="false"] {
+.bar[data-on] button[data-in="false"] {
   opacity: 0.35;
 }
 

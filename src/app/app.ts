@@ -12,7 +12,7 @@ import { shortName } from "./registry";
 import { type Cause, type Route, carrySearch, startRouter } from "./router";
 import { parseSelection, sameSelection, setSearch } from "./sets";
 import { activeSet, dataset, route as routeStore, settings } from "./state";
-import { footer, legend, ranks, rings, summary } from "./summary";
+import { footer, legend, markBar, ranks, rings, summary } from "./summary";
 
 const loader = createLoader();
 
@@ -97,6 +97,7 @@ export function startApp(): void {
 
   const markPressed = () => {
     const key = activeSet.get()?.set.key;
+    markBar(main, activeSet.get());
     for (const b of main.querySelectorAll<HTMLElement>(
       "[aria-pressed][data-set]",
     )) {

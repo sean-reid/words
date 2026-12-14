@@ -112,6 +112,13 @@ export function parseSelection(search: string): Selection | null {
 export const sameSelection = (a: Selection | null, b: Selection | null) =>
   a?.set === b?.set && a?.word === b?.word;
 
+/** Whether the set can hold words of this band; flag sets live in the kernel, bands 0 and 1. */
+export const spansBand = (s: SetDef, band: number): boolean =>
+  ((s.bands >> band) & 1) === 1 || (s.flags !== 0 && band <= 1);
+
+/** Sets the bar can show as a part of itself; the cycle and the islands cut across it. */
+export const fadesBar = (s: SetDef): boolean => s.bands !== 0 || s.flags !== 0;
+
 export const inSet = (s: SetDef, band: number, flags: number): boolean =>
   ((s.bands >> band) & 1) === 1 || (flags & s.flags) !== 0;
 

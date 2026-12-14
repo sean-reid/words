@@ -308,3 +308,26 @@ test("a long loop shows its head and closing word until expanded", async ({
   await more.click();
   await expect(visible).toHaveCount(13);
 });
+
+const opacities = (page: Page) =>
+  page
+    .locator("#legend .bar button")
+    .evaluateAll((bs) => bs.map((b) => Number(getComputedStyle(b).opacity)));
+
+test("the bar fades only the segments outside the selection", async ({
+  page,
+}) => {
+  await ready(page, WEBSTER);
+  expect(await opacities(page)).toEqual([1, 1, 1, 1, 1]);
+  await bar(page, "kernel").click();
+  await expect.poll(() => opacities(page)).toEqual([1, 1, 0.35, 0.35, 0.35]);
+  await bar(page, "grounding").click();
+  await expect.poll(() => opacities(page)).toEqual([1, 1, 0.35, 0.35, 0.35]);
+  await bar(page, "never-used").click();
+  await expect.poll(() => opacities(page)).toEqual([0.35, 0.35, 0.35, 1, 0.35]);
+  await show(page, "cycle").click();
+  await expect.poll(() => opacities(page)).toEqual([1, 1, 1, 1, 1]);
+  await bar(page, "core").click();
+  await page.reload();
+  await expect.poll(() => opacities(page)).toEqual([1, 0.35, 0.35, 0.35, 0.35]);
+});
