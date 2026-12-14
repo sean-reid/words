@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { DictSummary, Index } from "../../src/app/data";
+import {
+  type DictSummary,
+  type Entry,
+  type Index,
+  thumbUrl,
+} from "../../src/app/data";
 import { MIN_LABEL } from "../../src/app/explorer";
 import { nameHtml, panelHtml } from "../../src/app/picker";
 import {
@@ -21,7 +26,7 @@ const dict = (id: string, name = id, nodes = 1234): DictSummary => ({
   core: 0,
 });
 
-const thumb = (version: string, id: string) => `/t/${version}/${id}.svg`;
+const thumb = (index: Index, entry: Entry) => thumbUrl("/data", index, entry);
 
 describe("groupDicts", () => {
   const ids = [
@@ -132,6 +137,7 @@ describe("panelHtml", () => {
       dict("wordnet", "WordNet", 147306),
       dict("shuowen", "Shuowen", 9000),
       dict("new-one", "Newdict <b>"),
+      { ...dict("blobbed", "Blobbed"), meta: "m1", thumb: "t1" },
     ],
   };
   const html = panelHtml(index, "shuowen", thumb);
@@ -156,7 +162,8 @@ describe("panelHtml", () => {
       '<span lang="zh-Hant">文言</span><span class="pen"> · Classical Chinese</span>',
     );
     expect(html).toContain('<span lang="zh-Hant">說文解字</span>');
-    expect(html).toContain('data-src="/t/v1/wordnet.svg"');
+    expect(html).toContain('data-src="/data/v1/wordnet/thumb.svg"');
+    expect(html).toContain('data-src="/data/blobs/t1"');
     expect(html).not.toMatch(/ src=/);
     expect(html).toContain("147,306");
   });

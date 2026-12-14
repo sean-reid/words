@@ -1,4 +1,4 @@
-import type { DictSummary, Index } from "./data";
+import type { DictSummary, Entry, Index } from "./data";
 import { esc, fmt } from "./html";
 import { routePath } from "./router";
 import {
@@ -37,11 +37,11 @@ function heading(l: Language): string {
 
 function entry(
   d: DictSummary,
-  version: string,
+  index: Index,
   current: boolean,
-  thumb: (version: string, id: string) => string,
+  thumb: (index: Index, entry: Entry) => string,
 ): string {
-  const img = `<img data-src="${esc(thumb(version, d.id))}" alt="" width="48" height="48" loading="lazy" decoding="async">`;
+  const img = `<img data-src="${esc(thumb(index, d))}" alt="" width="48" height="48" loading="lazy" decoding="async">`;
   const name = nameHtml(displayName(d), nameLang(d.id));
   return `<li><a href="${routePath({ kind: "dict", dict: d.id })}" data-id="${esc(d.id)}"${current ? ' aria-current="page"' : ""}>${img}<span class="pname">${name}</span><span class="pcount"><span class="num">${fmt(d.nodes)}</span> words</span></a></li>`;
 }
@@ -49,12 +49,12 @@ function entry(
 export function panelHtml(
   index: Index,
   current: string | null,
-  thumb: (version: string, id: string) => string,
+  thumb: (index: Index, entry: Entry) => string,
 ): string {
   const groups = groupDicts(index.dictionaries)
     .map((g, i) => {
       const items = g.dicts
-        .map((d) => entry(d, index.version, d.id === current, thumb))
+        .map((d) => entry(d, index, d.id === current, thumb))
         .join("");
       return `<li><p class="pgroup" id="pg-${i}">${heading(g.language)}</p><ul aria-labelledby="pg-${i}">${items}</ul></li>`;
     })
@@ -71,7 +71,7 @@ export interface Picker {
 
 export function mountPicker(
   root: HTMLElement,
-  thumb: (version: string, id: string) => string,
+  thumb: (index: Index, entry: Entry) => string,
 ): Picker {
   const button = root.querySelector<HTMLButtonElement>("button")!;
   const label = button.querySelector<HTMLElement>(".plabel")!;

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { blobPath } from "./fixtures/blobs";
 
 const DICT = "/webster-1913";
 
@@ -166,10 +167,12 @@ test("a failed data load shows a retry line", async ({ page }) => {
 
 test("a second route to the same dictionary mid-load still finishes", async ({
   page,
+  request,
 }) => {
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
-  await page.route("**/graph.bin", async (route) => {
+  const graph = await blobPath(request, "webster-1913", "graph.bin");
+  await page.route(`**${graph}`, async (route) => {
     await gate;
     await route.continue();
   });

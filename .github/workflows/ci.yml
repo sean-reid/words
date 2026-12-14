@@ -31,6 +31,14 @@ jobs:
       - run: python3 scripts/rare-han.py check --work "$RUNNER_TEMP/rare-han"
       - run: npm audit --audit-level=high
 
+  workflows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker://rhysd/actionlint:1.7.7
+        with:
+          args: -color
+
   wordgraph:
     runs-on: ubuntu-latest
     defaults:
@@ -60,7 +68,7 @@ jobs:
       - run: npm ci
       - run: cargo build --release --locked --manifest-path tools/wordgraph/Cargo.toml
       - run: tools/wordgraph/target/release/wordgraph webster-1913 tools/wordgraph/tests/fixtures/webster-mini.txt "$RUNNER_TEMP/format"
-      - run: npx vitest run tests/unit/format.test.ts tests/unit/graph.test.ts tests/unit/data.test.ts tests/unit/summary.test.ts tests/unit/defs.test.ts
+      - run: npx vitest run tests/unit/format.test.ts tests/unit/graph.test.ts tests/unit/data.test.ts tests/unit/summary.test.ts tests/unit/defs.test.ts tests/unit/determinism.test.ts
         env:
           WORDGRAPH_OUT: ${{ runner.temp }}/format
 

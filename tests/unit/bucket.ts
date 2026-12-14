@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { dirname, join } from "node:path";
 
@@ -29,6 +30,38 @@ export function laidOut(out: string, id = "webster-1913"): string {
   writeFileSync(
     join(root, "latest.json"),
     JSON.stringify({ version: VERSION, dictionaries: [{ id, ...summary }] }),
+  );
+  return root;
+}
+
+const SUMMARY = ["name", "url", "licence", "nodes", "edges", "kernel", "core"];
+
+export function laidOutBlobs(out: string, id = "webster-1913"): string {
+  const root = mkdtempSync(join(tmpdir(), "bucket-"));
+  mkdirSync(join(root, "blobs"));
+  const store = (bytes: Buffer): string => {
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    writeFileSync(join(root, "blobs", hash), bytes);
+    return hash;
+  };
+  const meta = JSON.parse(readFileSync(join(out, "meta.json"), "utf8"));
+  for (const f of meta.files as { file: string }[]) {
+    store(readFileSync(join(out, f.file)));
+  }
+  const thumb = meta.files.find(
+    (f: { file: string }) => f.file === "thumb.svg",
+  ).sha256;
+  const entry = {
+    id,
+    ...Object.fromEntries(SUMMARY.map((k) => [k, meta[k]])),
+    meta: store(readFileSync(join(out, "meta.json"))),
+    thumb,
+    inputKey: "k",
+    sourceSha: "s",
+  };
+  writeFileSync(
+    join(root, "latest.json"),
+    JSON.stringify({ version: VERSION, dictionaries: [entry] }),
   );
   return root;
 }
@@ -56,7 +89,10 @@ export async function serve(root: string): Promise<Bucket> {
     }
     try {
       let body = readFileSync(join(root, path.replace(/^\/data\//, "")));
-      if (gzip.value && path.endsWith(".bin")) {
+      const packable =
+        path.endsWith(".bin") ||
+        (path.includes("/blobs/") && ![0x7b, 0x3c].includes(body[0] ?? 0));
+      if (gzip.value && packable) {
         body = gzipSync(body, { level: 9 });
         res.setHeader("content-encoding", "gzip");
       }

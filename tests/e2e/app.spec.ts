@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Page,
+} from "@playwright/test";
 import { decodeLayout, decodeWords } from "../../src/data/format";
+import { blobPath } from "./fixtures/blobs";
 import { mapData } from "./fixtures/data-dir";
 import { lineShare, scan, type Pt } from "./fixtures/pixels";
 
@@ -87,10 +93,11 @@ const darkness = async (page: Page, word: string) => {
   );
 };
 
-const gateData = (page: Page) => {
+const gateData = async (page: Page, request: APIRequestContext) => {
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
-  void page.route("**/graph.bin", async (route) => {
+  const graph = await blobPath(request, "webster-1913", "graph.bin");
+  await page.route(`**${graph}`, async (route) => {
     await gate;
     await route.continue();
   });
@@ -171,8 +178,11 @@ test("search is disabled with a reason on the index page", async ({ page }) => {
   await expect(search).toHaveValue("");
 });
 
-test("search stays disabled while the dictionary loads", async ({ page }) => {
-  const release = gateData(page);
+test("search stays disabled while the dictionary loads", async ({
+  page,
+  request,
+}) => {
+  const release = await gateData(page, request);
   await page.goto(DICT);
   const search = page.locator("#search");
   await expect(page.locator("#progress")).toContainText("Loading");
@@ -185,10 +195,11 @@ test("search stays disabled while the dictionary loads", async ({ page }) => {
 
 test("leaving mid-load mounts nothing and a later visit works", async ({
   page,
+  request,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  const release = gateData(page);
+  const release = await gateData(page, request);
   await page.goto(`${DICT}/moon`);
   await expect(page.locator("#progress")).toContainText("Loading");
   await page.getByRole("link", { name: "words", exact: true }).click();
@@ -307,8 +318,11 @@ test("back and forward leave focus where it was", async ({ page }) => {
   await expect(toggle).toBeFocused();
 });
 
-test("focus held while the dataset lands stays put", async ({ page }) => {
-  const release = gateData(page);
+test("focus held while the dataset lands stays put", async ({
+  page,
+  request,
+}) => {
+  const release = await gateData(page, request);
   await page.goto(`${DICT}/moon`);
   const toggle = page.locator("#function-words");
   await toggle.focus();

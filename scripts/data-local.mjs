@@ -1,12 +1,20 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { publishDict, publishLatest } from "./publish-data.mjs";
+import { buildResult } from "./data-ci.mjs";
+import { mergeIndex } from "./data-index.mjs";
+import { publishDict } from "./publish-data.mjs";
 
 const BIN = "tools/wordgraph/target/release/wordgraph";
 const usage = `usage: data-local.mjs <id>=<source> ...
-  ids: webster-1913, wordnet, wiktionary-en, wiktionary-fr, wiktionary-de, wiktionary-ru, wiktionary-nl, wiktionary-pl, wiktionary-cs, wiktionary-el, wiktionary-simple, wiktionary-pt, wiktionary-es, wiktionary-it, wiktionary-ja, wiktionary-zh, wiktionary-vi, toki-pona, shuowen, reta-vortaro, johnson-1755
+  ids are the matrix ids in .github/workflows/data.yml
   WORDS_DATA is the output directory (default node_modules/.cache/words-data)`;
 
 async function main() {
@@ -32,20 +40,27 @@ async function main() {
     copyFileSync(file, dest);
   };
   try {
+    const results = [];
     for (const [id, source] of pairs) {
       const run = spawnSync(BIN, [id, resolve(source), join(work, id)], {
         stdio: "inherit",
       });
       if (run.status !== 0) throw new Error(`wordgraph failed for ${id}`);
-      await publishDict(join(work, id), id, version, {}, put);
+      const published = await publishDict(join(work, id), id, {}, put);
+      results.push(
+        buildResult({
+          id,
+          status: "built",
+          outDir: join(work, id),
+          published,
+          plan: { key: "local", sourceSha: "local" },
+        }),
+      );
     }
-    await publishLatest(
-      version,
-      work,
-      pairs.map(([id]) => id),
-      {},
-      put,
-    );
+    const { index } = mergeIndex({ previous: null, results, version });
+    const latest = join(work, "latest.json");
+    writeFileSync(latest, JSON.stringify(index));
+    await put("latest.json", latest);
     console.log(`wrote ${root}`);
   } finally {
     rmSync(work, { recursive: true, force: true });

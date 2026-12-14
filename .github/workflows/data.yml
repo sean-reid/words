@@ -1,6 +1,21 @@
 name: data
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Comma-separated dictionary ids to consider (default all)
+        default: ""
+      force:
+        description: Rebuild even when the input key is unchanged
+        type: boolean
+        default: false
+      prune:
+        description: Delete unreferenced objects (default is a dry run)
+        type: boolean
+        default: false
+  schedule:
+    - cron: "17 5 * * 1"
 
 permissions:
   contents: read
@@ -15,7 +30,11 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.plan.outputs.version }}
+      ids: ${{ steps.ids.outputs.ids }}
     steps:
+      - uses: actions/checkout@v7
+      - id: ids
+        run: node scripts/matrix-ids.mjs .github/workflows/data.yml
       - name: require the deploy token
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -125,91 +144,120 @@ jobs:
             sha256: ae6e9f3aed73f0cecc92910e86de7efa75bdee5d15aed0015acbbb89aee8cc4c
             cached: true
             min_nodes: 28000
+    env:
+      ID: ${{ matrix.id }}
+      URL: ${{ matrix.url }}
+      PINNED: ${{ matrix.sha256 }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - id: plan
+        name: decide what to do
+        env:
+          ONLY: ${{ inputs.only }}
+          FORCE: ${{ inputs.force }}
+        run: node scripts/data-ci.mjs plan --id "$ID" --url "$URL" --sha256 "$PINNED" --only "$ONLY" --force "$FORCE" --out "$RUNNER_TEMP/plan.json"
+      - if: steps.plan.outputs.action == 'build'
+        uses: Swatinem/rust-cache@v2
         with:
           workspaces: tools/wordgraph
-      - run: npm ci
-      - run: cargo build --release --locked --manifest-path tools/wordgraph/Cargo.toml
+      - if: steps.plan.outputs.action == 'build'
+        run: cargo build --release --locked --manifest-path tools/wordgraph/Cargo.toml
       - id: source
-        if: matrix.cached
-        uses: actions/cache@v6
+        if: matrix.cached && steps.plan.outputs.action == 'build' && steps.plan.outputs.source_sha != ''
+        uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/source
-          key: source-${{ matrix.url }}-${{ matrix.sha256 }}
-      - name: fetch the source
-        if: matrix.cached && steps.source.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/source"
-          file="$RUNNER_TEMP/source/$(basename "${{ matrix.url }}")"
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$file" "${{ matrix.url }}"
-          if [ -n "${{ matrix.sha256 }}" ]; then
-            echo "${{ matrix.sha256 }}  $file" | sha256sum -c -
-          fi
+          key: source-${{ matrix.id }}-${{ steps.plan.outputs.source_sha }}
+      - id: fetch
+        name: fetch the source
+        if: steps.plan.outputs.action == 'build'
+        run: node scripts/data-ci.mjs fetch --url "$URL" --dest "$RUNNER_TEMP/source/$(basename "$URL")" --sha256 "$PINNED" --source-sha "${{ steps.plan.outputs.source_sha }}"
+      - if: matrix.cached && steps.fetch.outputs.downloaded == 'true' && steps.source.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/source
+          key: source-${{ matrix.id }}-${{ steps.fetch.outputs.source_sha }}
+      - id: recheck
+        name: decide again with the hash of the source
+        if: steps.plan.outputs.action == 'build'
+        env:
+          ONLY: ${{ inputs.only }}
+          FORCE: ${{ inputs.force }}
+        run: node scripts/data-ci.mjs plan --id "$ID" --url "$URL" --sha256 "$PINNED" --source-sha "${{ steps.fetch.outputs.source_sha }}" --fingerprint "${{ steps.plan.outputs.fingerprint }}" --only "$ONLY" --force "$FORCE" --out "$RUNNER_TEMP/plan.json"
       - name: build
-        if: matrix.cached
+        if: steps.recheck.outputs.action == 'build'
         shell: bash
         run: |
           set -euo pipefail
-          src="$RUNNER_TEMP/source/$(basename "${{ matrix.url }}")"
-          if [ "${{ matrix.id }}" = wordnet ]; then
-            tar -xzf "$src" -C "$RUNNER_TEMP/source"
-            src="$RUNNER_TEMP/source/dict"
-          fi
-          tools/wordgraph/target/release/wordgraph "${{ matrix.id }}" "$src" "$RUNNER_TEMP/out"
-      - name: stream and build
-        if: "!matrix.cached"
-        shell: bash
-        run: |
-          set -euo pipefail
-          decode=cat
-          case "${{ matrix.url }}" in *.gz) decode="gunzip -c" ;; esac
-          for attempt in 1 2 3; do
-            rm -rf "$RUNNER_TEMP/out"
-            log="$RUNNER_TEMP/build.log"
-            if curl -fsSL --retry 3 --retry-all-errors "${{ matrix.url }}" | tee >(sha256sum >&2) | $decode |
-              tools/wordgraph/target/release/wordgraph "${{ matrix.id }}" /dev/stdin "$RUNNER_TEMP/out" 2> "$log"; then
-              cat "$log" >&2
-              # A stream cut mid-line leaves a malformed last line; the full source has none.
-              if grep -q ", 0 malformed lines skipped" "$log"; then
-                exit 0
-              fi
-              echo "::warning::malformed lines in the stream, treating it as truncated"
-            else
-              cat "$log" >&2 || true
-            fi
-            echo "attempt $attempt failed"
-            sleep 15
-          done
-          echo "::error::could not stream and build ${{ matrix.id }}"
-          exit 1
+          src="$RUNNER_TEMP/source/$(basename "$URL")"
+          bin=tools/wordgraph/target/release/wordgraph
+          log="$RUNNER_TEMP/build.log"
+          input="$src"
+          case "$ID" in
+            wordnet)
+              tar -xzf "$src" -C "$RUNNER_TEMP/source"
+              input="$RUNNER_TEMP/source/dict"
+              ;;
+          esac
+          case "$ID:$src" in
+            wiktionary-*:*.gz)
+              gunzip -t "$src"
+              "$bin" "$ID" <(gunzip -c "$src") "$RUNNER_TEMP/out" 2> "$log" || { cat "$log" >&2; exit 1; }
+              ;;
+            *)
+              "$bin" "$ID" "$input" "$RUNNER_TEMP/out" 2> "$log" || { cat "$log" >&2; exit 1; }
+              ;;
+          esac
+          cat "$log" >&2
+          case "$ID" in
+            wiktionary-*)
+              grep -q ", 0 malformed lines skipped" "$log" || { echo "::error::malformed lines in the source"; exit 1; }
+              ;;
+          esac
       - name: check the output
+        if: steps.recheck.outputs.action == 'build'
         shell: bash
+        env:
+          MIN_NODES: ${{ matrix.min_nodes }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/out"
-          jq -e --arg id "${{ matrix.id }}" --argjson min ${{ matrix.min_nodes }} '["graph.bin", "layout.bin", "metrics.bin", "thumb.svg", "words.bin"] as $base | ([.files[].file] | sort) as $got | .defs_shard as $size | ([range(0; (.nodes + $size - 1) / $size | floor) | tostring | if length < 3 then ("00" + .)[-3:] else . end | "defs/\(.).bin"]) as $defs | .format == 1 and .id == $id and .nodes >= $min and .edges > .nodes and ($size | type == "number" and . > 0) and ($got == ($base + $defs + (if $id == "shuowen" then ["structure.bin"] else [] end) | sort))' meta.json
+          jq -e --arg id "$ID" --argjson min "$MIN_NODES" '["graph.bin", "layout.bin", "metrics.bin", "thumb.svg", "words.bin"] as $base | ([.files[].file] | sort) as $got | .defs_shard as $size | ([range(0; (.nodes + $size - 1) / $size | floor) | tostring | if length < 3 then ("00" + .)[-3:] else . end | "defs/\(.).bin"]) as $defs | .format == 1 and .id == $id and .nodes >= $min and .edges > .nodes and ($size | type == "number" and . > 0) and ($got == ($base + $defs + (if $id == "shuowen" then ["structure.bin"] else [] end) | sort))' meta.json
           ls -l
-      - name: publish
+      - id: publish
+        name: publish
+        if: steps.recheck.outputs.action == 'build'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || '860e267e26cbf52bdca301d114b3c203' }}
-        run: node scripts/publish-data.mjs dict "$RUNNER_TEMP/out" "${{ matrix.id }}" "${{ needs.plan.outputs.version }}"
+        run: node scripts/publish-data.mjs dict "$RUNNER_TEMP/out" "$ID" --result "$RUNNER_TEMP/published.json"
+      - name: write the result
+        if: always()
+        env:
+          ACTION: ${{ steps.recheck.outputs.action || steps.plan.outputs.action }}
+          PUBLISHED: ${{ steps.publish.outcome }}
+        run: |
+          case "$ACTION" in
+            filtered) status=filtered ;;
+            skip) status=skipped ;;
+            *) if [ "$PUBLISHED" = success ]; then status=built; else status=failed; fi ;;
+          esac
+          node scripts/data-ci.mjs result --id "$ID" --status "$status" --plan "$RUNNER_TEMP/plan.json" --out "$RUNNER_TEMP/out" --published "$RUNNER_TEMP/published.json" --source-sha "${{ steps.fetch.outputs.source_sha }}" --file "$RUNNER_TEMP/result/result.json"
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
-          name: ${{ matrix.id }}
-          path: ${{ runner.temp }}/out/meta.json
+          name: result-${{ matrix.id }}
+          path: ${{ runner.temp }}/result/result.json
           retention-days: 7
 
   latest:
     needs: [plan, build]
+    if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -220,22 +268,28 @@ jobs:
       - run: npm ci
       - uses: actions/download-artifact@v8
         with:
-          path: ${{ runner.temp }}/meta
-      - name: verify the published objects
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="${{ needs.plan.outputs.version }}"
-          for id in webster-1913 wordnet wiktionary-en wiktionary-fr wiktionary-de wiktionary-ru wiktionary-nl wiktionary-pl wiktionary-cs wiktionary-el wiktionary-simple wiktionary-pt wiktionary-es wiktionary-it wiktionary-ja wiktionary-zh wiktionary-vi toki-pona shuowen reta-vortaro johnson-1755; do
-            curl -fsS --retry 5 --retry-all-errors --retry-delay 5 "https://words.seanre.id/data/$version/$id/meta.json" |
-              cmp - "$RUNNER_TEMP/meta/$id/meta.json"
-          done
+          pattern: result-*
+          path: ${{ runner.temp }}/results
+      - id: merge
+        name: merge the results into latest.json
+        env:
+          EXPECTED: ${{ inputs.only == '' && needs.build.result == 'success' && needs.plan.outputs.ids || '' }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || '860e267e26cbf52bdca301d114b3c203' }}
+        run: node scripts/data-ci.mjs merge --expected "$EXPECTED" --results "$RUNNER_TEMP/results" --version "${{ needs.plan.outputs.version }}" --out "$RUNNER_TEMP/latest.json" --previous "$RUNNER_TEMP/previous.json"
       - name: publish latest.json
+        if: steps.merge.outputs.changed == 'true'
+        shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || '860e267e26cbf52bdca301d114b3c203' }}
-        run: node scripts/publish-data.mjs latest "${{ needs.plan.outputs.version }}" "$RUNNER_TEMP/meta" webster-1913 wordnet wiktionary-en wiktionary-fr wiktionary-de wiktionary-ru wiktionary-nl wiktionary-pl wiktionary-cs wiktionary-el wiktionary-simple wiktionary-pt wiktionary-es wiktionary-it wiktionary-ja wiktionary-zh wiktionary-vi toki-pona shuowen reta-vortaro johnson-1755
+        run: |
+          set -euo pipefail
+          args=("$RUNNER_TEMP/latest.json")
+          if [ "${{ steps.merge.outputs.has_previous }}" = true ]; then args+=("$RUNNER_TEMP/previous.json"); fi
+          node scripts/publish-data.mjs index "${args[@]}"
       - name: check latest.json
+        if: steps.merge.outputs.changed == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -248,3 +302,25 @@ jobs:
           done
           echo "::error::latest.json does not name $version"
           exit 1
+      - name: fail when a dictionary did not build
+        if: always() && (steps.merge.outputs.failed != '' || needs.build.result != 'success')
+        run: |
+          echo "::error::dictionaries that failed: ${{ steps.merge.outputs.failed }} (build jobs: ${{ needs.build.result }}); their previous builds stay in latest.json"
+          exit 1
+
+  prune:
+    needs: latest
+    if: needs.latest.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: ${{ inputs.prune && 'delete unreferenced objects' || 'list unreferenced objects (dry run)' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || '860e267e26cbf52bdca301d114b3c203' }}
+        run: node scripts/data-ci.mjs prune --delete "${{ inputs.prune || 'false' }}"

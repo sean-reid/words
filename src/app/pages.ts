@@ -1,4 +1,4 @@
-import type { DictSummary, Index } from "./data";
+import type { DictSummary, Entry, Index } from "./data";
 import { esc, num } from "./html";
 import { routePath } from "./router";
 
@@ -10,7 +10,7 @@ const link = (id: string, text: string): string =>
 
 export function indexPage(
   index: Index,
-  thumb: (version: string, id: string) => string,
+  thumb: (index: Index, entry: Entry) => string,
 ): string {
   const rows = index.dictionaries
     .map((d) => {
@@ -21,7 +21,7 @@ export function indexPage(
       ]
         .map(([n, label]) => `<span>${num(n as number)} ${label}</span>`)
         .join("");
-      return `<li><img src="${esc(thumb(index.version, d.id))}" alt="" width="112" height="112" loading="lazy"><div><h2>${link(d.id, d.name)}</h2><p class="stats">${stats}</p><p class="licence">${esc(d.licence)}</p></div></li>`;
+      return `<li><img src="${esc(thumb(index, d))}" alt="" width="112" height="112" loading="lazy"><div><h2>${link(d.id, d.name)}</h2><p class="stats">${stats}</p><p class="licence">${esc(d.licence)}</p></div></li>`;
     })
     .join("");
   return `<div class="plain"><h1 tabindex="-1">words</h1><p class="lede">Each dictionary here is a graph. Every headword is a node, with a link from each word in a definition to the word it defines.</p><ul class="dicts">${rows}</ul></div>`;

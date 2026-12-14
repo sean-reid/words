@@ -8,6 +8,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { buildResult } from "./data-ci.mjs";
+import { mergeIndex } from "./data-index.mjs";
 
 const PORT = process.env.PORT ?? "8787";
 const VERSION = "2026-01-01.1";
@@ -66,9 +68,28 @@ function seed() {
   const out = mkdtempSync(join(tmpdir(), "words-e2e-"));
   try {
     const publish = "scripts/publish-data.mjs";
+    const results = [];
     for (const [id, source] of SOURCES) {
+      const stats = join(out, `${id}.json`);
       run(BIN, [id, source, join(out, id)]);
-      run("node", [publish, "dict", join(out, id), id, VERSION, "--local"]);
+      run("node", [
+        publish,
+        "dict",
+        join(out, id),
+        id,
+        "--local",
+        "--result",
+        stats,
+      ]);
+      results.push(
+        buildResult({
+          id,
+          status: "built",
+          outDir: join(out, id),
+          published: JSON.parse(readFileSync(stats, "utf8")),
+          plan: { key: "e2e", sourceSha: "e2e" },
+        }),
+      );
     }
     const big = join(out, "ring.txt");
     ring(big, 450, 150);
@@ -76,16 +97,29 @@ function seed() {
     const meta = join(out, "ring", "meta.json");
     const m = JSON.parse(readFileSync(meta, "utf8"));
     writeFileSync(meta, JSON.stringify({ ...m, id: "ring", name: "Ring" }));
+    const ringStats = join(out, "ring.json");
     run("node", [
       publish,
       "dict",
       join(out, "ring"),
       "ring",
-      VERSION,
       "--local",
+      "--result",
+      ringStats,
     ]);
-    const ids = [...SOURCES.map(([id]) => id), "ring"];
-    run("node", [publish, "latest", VERSION, out, ...ids, "--local"]);
+    results.push(
+      buildResult({
+        id: "ring",
+        status: "built",
+        outDir: join(out, "ring"),
+        published: JSON.parse(readFileSync(ringStats, "utf8")),
+        plan: { key: "e2e", sourceSha: "e2e" },
+      }),
+    );
+    const { index } = mergeIndex({ previous: null, results, version: VERSION });
+    const latest = join(out, "latest.json");
+    writeFileSync(latest, JSON.stringify(index));
+    run("node", [publish, "index", latest, "--local"]);
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
