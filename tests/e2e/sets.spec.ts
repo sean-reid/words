@@ -34,12 +34,12 @@ test("a bracket filters to the kernel or the grounding set", async ({
   await ready(page);
   await bar(page, "kernel").click();
   await expect(page).toHaveURL(/\?set=kernel$/);
-  await expect(page.locator("#set h2")).toHaveText("Kernel, 448 words");
+  await expect(page.locator("#set h2")).toHaveText("Kernel, 608 words");
   await expect(page.locator("#set .note").first()).toContainText(
     "includes the core",
   );
   await page.getByLabel("Include function words").check();
-  await expect(page.locator("#set h2")).toHaveText("Kernel, 450 words");
+  await expect(page.locator("#set h2")).toHaveText("Kernel, 612 words");
   await bar(page, "grounding").click();
   await expect(page).toHaveURL(/\?set=grounding$/);
   await expect(bar(page, "grounding")).toHaveAttribute("aria-pressed", "true");
@@ -345,4 +345,69 @@ test("pressing Show on map leaves the map in view", async ({ page }, info) => {
   expect(box.y + box.height).toBeLessThanOrEqual(900);
   expect(Math.abs((await button.boundingBox())!.y - before)).toBeLessThan(2);
   await page.screenshot({ path: info.outputPath("islands-viewport.png") });
+});
+
+// Dark and accent pixels inside the map, which stays in view above the legend.
+const mapPixels = async (page: Page) => {
+  await page.locator("#map").scrollIntoViewIfNeeded();
+  const map = (await page.locator("#map").boundingBox())!;
+  return scan(
+    page,
+    (d, w, h, a) => {
+      let dark = 0;
+      let red = 0;
+      for (let y = Math.max(0, a.top); y < Math.min(h, a.bottom); y++) {
+        for (let x = Math.max(0, a.left); x < Math.min(w, a.right); x++) {
+          const i = 4 * (y * w + x);
+          if (d[i]! < 140 && d[i + 1]! < 140 && d[i + 2]! < 140) dark++;
+          if (d[i]! - d[i + 1]! > 60 && d[i]! - d[i + 2]! > 60) red++;
+        }
+      }
+      return { dark, red };
+    },
+    {
+      top: map.y,
+      bottom: map.y + map.height,
+      left: map.x,
+      right: map.x + map.width,
+    },
+  );
+};
+
+const lit = async (page: Page, query: string) => {
+  await ready(page, `${RING}${query}`);
+  await expect(page.locator("#progress")).toBeEmpty();
+  await page.waitForTimeout(300);
+  return mapPixels(page);
+};
+
+test("a band lights its words and dims the rest of the map", async ({
+  page,
+}) => {
+  const none = await lit(page, "");
+  const core = await lit(page, "?set=core");
+  const tails = await lit(page, "?set=kernel-rest");
+  const empty = await lit(page, "?set=unreachable");
+  expect(empty.dark).toBeLessThan(none.dark * 0.1);
+  expect(core.dark).toBeGreaterThan(none.dark * 1.2);
+  expect(tails.dark).toBeGreaterThan(empty.dark * 5);
+  expect(tails.dark).toBeLessThan(core.dark * 0.8);
+});
+
+test("the kernel lights more of the map than the core it contains", async ({
+  page,
+}) => {
+  const core = await lit(page, "?set=core");
+  const kernel = await lit(page, "?set=kernel");
+  expect(kernel.dark).toBeGreaterThan(core.dark * 1.15);
+});
+
+test("islands are drawn in the accent colour and the rest dims", async ({
+  page,
+}) => {
+  const none = await lit(page, "");
+  expect(none.red).toBe(0);
+  const islands = await lit(page, "?set=islands");
+  expect(islands.red).toBeGreaterThan(60);
+  expect(islands.dark).toBeLessThan(none.dark * 0.1);
 });
