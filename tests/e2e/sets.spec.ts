@@ -223,6 +223,10 @@ test("islands list each group and one island can be chosen", async ({
   await expect(page).toHaveURL(/\?set=island&w=dog$/);
   await expect(page.locator("#set h2")).toHaveText("Island, 2 words");
   await expect(show(page, "islands")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#legend .chip")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await page.reload();
   await expect(page.locator("#set h2")).toHaveText("Island, 2 words");
   await page.goBack();
@@ -424,8 +428,11 @@ async function checkFit(page: Page): Promise<string | null> {
     if ((await seg.getAttribute("data-fits")) === "true") {
       expect(name.x + name.width).toBeLessThanOrEqual(box.x + box.width);
       await expect(twin).toBeHidden();
+      await expect(seg).not.toHaveAttribute("aria-hidden");
     } else {
       await expect(twin).toBeVisible();
+      await expect(seg).toHaveAttribute("aria-hidden", "true");
+      await expect(seg).toHaveAttribute("tabindex", "-1");
       sliver ??= key;
     }
   }
@@ -440,17 +447,37 @@ test("the bar names its wide segments and lists the slivers under it", async ({
   await checkFit(page);
   const line = await page.locator("#legend .under").evaluate((u) => {
     const s = getComputedStyle(u, "::before");
-    return { w: parseFloat(s.width), of: u.getBoundingClientRect().width };
+    return {
+      w: parseFloat(s.width),
+      of: u.clientWidth,
+      share: parseFloat(u.style.getPropertyValue("--g")) / 100,
+    };
   });
-  expect(line.w / line.of).toBeCloseTo(3 / 12, 1);
+  expect(line.share).toBeGreaterThan(0);
+  expect(line.w / line.of).toBeCloseTo(line.share, 2);
   await page.locator("#legend").screenshot({
     path: info.outputPath("legend-webster.png"),
   });
+  const size = page.viewportSize()!;
   await page.setViewportSize({ width: 375, height: 740 });
   await expect(page.locator("#legend .twin:visible").first()).toBeVisible();
   const sliver = (await checkFit(page))!;
   expect(sliver).not.toBeNull();
   await page.locator(`#legend .twin[data-set="${sliver}"]`).click();
   await expect(page).toHaveURL(new RegExp(`\\?set=${sliver}$`));
+  const twin = page.locator(`#legend .twin[data-set="${sliver}"]`);
   await expect(bar(page, sliver)).toHaveAttribute("aria-pressed", "true");
+  await expect(twin).toHaveAttribute("aria-pressed", "true");
+  for (const seg of await page.locator("#legend .bar [data-band]").all()) {
+    const band = await seg.getAttribute("data-band");
+    await expect(page.locator(`#legend [data-twin="${band}"]`)).toHaveAttribute(
+      "data-in",
+      (await seg.getAttribute("data-in"))!,
+    );
+  }
+  await page.setViewportSize(size);
+  await expect
+    .poll(() => page.locator("#legend .bar [data-fits=false]").count())
+    .toBeLessThanOrEqual(size.width > 375 ? 4 : 5);
+  await checkFit(page);
 });

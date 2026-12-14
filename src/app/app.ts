@@ -103,8 +103,9 @@ export function startApp(): void {
     }
   }
 
-  const fit = new ResizeObserver((entries) => {
-    for (const e of entries) fitBar(e.target as HTMLElement);
+  const fit = new ResizeObserver(() => {
+    const box = $("legend");
+    if (box) fitBar(box);
   });
 
   const markPressed = () => {
@@ -151,7 +152,8 @@ export function startApp(): void {
     legendBox.innerHTML = legend(meta, activeSet.get());
     fit.disconnect();
     fit.observe(legendBox);
-    void document.fonts?.ready.then(() => fitBar(legendBox));
+    for (const name of legendBox.querySelectorAll(".bar [data-band] > span"))
+      fit.observe(name);
     $("summary")!.innerHTML = summary(meta, settings.get().functionWords);
     $("foot")!.innerHTML = footer(meta);
     const box = $<HTMLInputElement>("function-words")!;

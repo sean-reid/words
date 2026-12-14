@@ -67,6 +67,8 @@ describe.skipIf(!out)(
         ]),
       );
       expect(html.match(/data-twin=/g)).toHaveLength(5);
+      const g = ((100 * meta.grounding_set) / meta.nodes).toFixed(3);
+      expect(html).toContain(`--g: ${g}%`);
       expect(html.match(/<button[^>]*data-twin[^>]* hidden>/g)).toHaveLength(5);
       expect(html).toContain('data-set="core" aria-pressed="true"');
       expect(html).toContain('data-set="kernel" aria-pressed="false"');
