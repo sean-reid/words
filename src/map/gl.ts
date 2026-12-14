@@ -53,10 +53,12 @@ void main() {
   gl_Position = vec4((p - u_centre) * u_scale, 0.0, 1.0);
   float sz = max(u_size, 1.0);
   float a = u_alpha[a_band] * (u_size * u_size) / (sz * sz);
-  if (u_hide > 0.5 && (a_flags & 8u) != 0u) a *= 0.2;
+  bool hidden = u_hide > 0.5 && (a_flags & 8u) != 0u;
+  if (hidden) a *= 0.2;
   vec3 col = u_col[a_band];
   if (u_on > 0.5) {
     bool in_set = ((u_bands >> int(a_band)) & 1) == 1 || (a_flags & u_flags) != 0u || (u_marked > 0.5 && a_mark != 0u);
+    in_set = in_set && !hidden;
     a = in_set ? min(1.0, a * 1.8 + 0.25) : a * 0.07;
     if (in_set) {
       sz *= 1.35;
