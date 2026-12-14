@@ -176,6 +176,9 @@ impl<'a> Lemmatizer<'a> {
                 return Some(id);
             }
         }
+        if self.lang.has(Table::Esperanto) {
+            return self.esperanto(token, crate::esperanto::Stage::Affixes);
+        }
         if !self.lang.has(Table::EnglishRules) {
             return None;
         }
@@ -198,6 +201,23 @@ impl<'a> Lemmatizer<'a> {
             }
         }
         self.most_used(candidates.into_iter())
+    }
+}
+
+impl Lemmatizer<'_> {
+    /// The headword an Esperanto word reduces to, trying each stage in order up to `last`.
+    pub fn esperanto(&self, word: &str, last: crate::esperanto::Stage) -> Option<u32> {
+        crate::esperanto::STAGES
+            .iter()
+            .take_while(|&&s| s <= last)
+            .find_map(|&stage| {
+                crate::esperanto::candidates(word, stage)
+                    .iter()
+                    .find_map(|group| {
+                        let ids = group.iter().filter_map(|c| self.index.get(c).copied());
+                        self.most_used(ids)
+                    })
+            })
     }
 }
 

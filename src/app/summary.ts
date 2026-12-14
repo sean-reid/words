@@ -120,14 +120,18 @@ const SOURCE_NAMES: Record<string, string> = {
   "wiktionary-vi": "Vietnamese Wiktionary",
   "toki-pona": "lipu Linku",
   shuowen: "shuowenjiezi/shuowen",
+  "reta-vortaro": "revuloj/revo-fonto",
 };
 const LICENCE_LINKS: Record<string, string> = {
   "Apache-2.0 (text public domain)":
     "https://www.apache.org/licenses/LICENSE-2.0",
   "CC BY-SA 4.0": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "GPL-2.0": "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html",
   "WordNet 3.1 licence":
     "https://wordnet.princeton.edu/license-and-commercial-use",
 };
+
+const SHARE_ALIKE = new Set(["CC BY-SA 4.0", "GPL-2.0"]);
 
 const NOTICES: Record<string, string> = {
   "WordNet 3.1 licence":
@@ -139,7 +143,7 @@ function licenceLine(meta: Meta): string {
   const name = link
     ? `<a href="${link}">${esc(meta.licence)}</a>`
     : esc(meta.licence);
-  if (meta.licence === "CC BY-SA 4.0") {
+  if (SHARE_ALIKE.has(meta.licence)) {
     return `Derived from ${esc(meta.name)} by its contributors, under ${name}.`;
   }
   const notice = NOTICES[meta.licence];

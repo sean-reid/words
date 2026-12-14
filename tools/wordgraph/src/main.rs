@@ -1,6 +1,7 @@
 mod backbone;
 mod definitions;
 mod embed;
+mod esperanto;
 mod graph;
 mod language;
 mod lemma;
@@ -36,6 +37,7 @@ fn main() -> anyhow::Result<()> {
         | "wiktionary-es" | "wiktionary-it" | "wiktionary-ja" | "wiktionary-zh"
         | "wiktionary-vi" => source::wiktionary::parse(input, info.lang, true)?,
         "toki-pona" => (source::toki_pona::parse(input)?, Vec::new()),
+        "reta-vortaro" => (source::revo::parse(input)?, Vec::new()),
         "shuowen" => {
             let s = source::shuowen::parse(input)?;
             structure = Some(output::shuowen_refs(&s));
