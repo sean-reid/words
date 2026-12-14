@@ -97,6 +97,7 @@ export function createMap(
   let anim = 0;
   let destroyed = false;
   let rank: Uint32Array | undefined;
+  let uploaded: Uint8Array | null = null;
   let pick: (id: number | null) => void = () => {};
   const grid: Grid = buildGrid(data.xy, n);
   const rules = ruleRadii(ringRadii(data.xy, data.band));
@@ -170,6 +171,7 @@ export function createMap(
   const build = () => {
     renderer = createRenderer(canvas, data);
     renderer.setNeighbourhood(selected, neighbours(selected));
+    renderer.setMarks(uploaded);
   };
 
   const schedule = () => {
@@ -268,8 +270,9 @@ export function createMap(
     const hl = options.highlight;
     const outside = (id: number) =>
       !!hl &&
-      !((hl.bands >> data.band[id]!) & 1) &&
-      !(data.flags[id]! & hl.flags);
+      (hl.marks
+        ? !hl.marks[id]
+        : !((hl.bands >> data.band[id]!) & 1) && !(data.flags[id]! & hl.flags));
     const consider = (id: number): boolean => {
       if (outside(id)) return false;
       if (wordOf(id).length < (options.minLabel ?? 3)) return false;
@@ -277,7 +280,7 @@ export function createMap(
       if (
         id !== selected &&
         !onPath?.has(id) &&
-        label(id, fontPlain, css.ink, 0)
+        label(id, fontPlain, hl?.accent ? css.accent : css.ink, 0)
       )
         shown++;
       return shown >= budget || visible >= 1500;
@@ -519,6 +522,8 @@ export function createMap(
     setOptions(o) {
       if (destroyed) return;
       options = { ...options, ...o };
+      const marks = options.highlight?.marks ?? null;
+      if (marks !== uploaded) renderer.setMarks((uploaded = marks));
       schedule();
     },
     onPick(cb) {

@@ -7,7 +7,7 @@ import {
   findSet,
   inSet,
   members,
-  parseSet,
+  parseSelection,
   setSearch,
 } from "../../src/app/sets";
 import {
@@ -25,15 +25,25 @@ const get = (key: string) => findSet(key)!;
 
 describe("the set query", () => {
   it("reads a known set and ignores anything else", () => {
-    expect(parseSet("?set=never-used")?.key).toBe("never-used");
-    expect(parseSet("?x=1&set=core")?.key).toBe("core");
-    expect(parseSet("?set=nope")).toBeNull();
-    expect(parseSet("")).toBeNull();
+    expect(parseSelection("?set=never-used")?.set.key).toBe("never-used");
+    expect(parseSelection("?x=1&set=core")?.set.key).toBe("core");
+    expect(parseSelection("?set=nope")).toBeNull();
+    expect(parseSelection("")).toBeNull();
   });
 
   it("writes the key back", () => {
-    for (const s of SETS) expect(parseSet(setSearch(s.key))).toBe(s);
+    for (const s of SETS) {
+      expect(parseSelection(setSearch(s.key))).toEqual({ set: s, word: null });
+    }
     expect(setSearch(null)).toBe("");
+  });
+
+  it("needs a word for one island and keeps it readable", () => {
+    expect(parseSelection("?set=island")).toBeNull();
+    expect(parseSelection("?set=islands")?.word).toBeNull();
+    expect(setSearch("island", "dog")).toBe("?set=island&w=dog");
+    expect(parseSelection(setSearch("island", "a b&c"))?.word).toBe("a b&c");
+    expect(parseSelection("?set=cycle")?.set.key).toBe("cycle");
   });
 });
 

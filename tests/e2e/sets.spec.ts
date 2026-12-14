@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { scan } from "./fixtures/pixels";
 
 const RING = "/ring";
 
@@ -134,4 +135,102 @@ test("the legend counts match the dictionary", async ({ page }, info) => {
     path: info.outputPath("set-webster.png"),
     fullPage: true,
   });
+});
+
+// Accent (#b3301b) pixels in the map, which sits above the legend.
+const accent = async (page: Page) => {
+  const map = (await page.locator("#map").boundingBox())!;
+  return scan(
+    page,
+    (d, w, h, a) => {
+      let n = 0;
+      for (let y = Math.max(0, a.top); y < Math.min(h, a.bottom); y++) {
+        for (let x = 0; x < w; x++) {
+          const i = 4 * (y * w + x);
+          if (d[i]! - d[i + 1]! > 60 && d[i]! - d[i + 2]! > 60) n++;
+        }
+      }
+      return n;
+    },
+    { top: map.y, bottom: map.y + map.height },
+  );
+};
+
+const WEBSTER = "/webster-1913";
+const show = (page: Page, set: string) =>
+  page.locator(`#summary [data-set="${set}"]`);
+
+test("the grounding set is drawn in the accent colour on the map", async ({
+  page,
+}, info) => {
+  await ready(page);
+  await expect(page.locator("#progress")).toBeEmpty();
+  expect(await accent(page)).toBe(0);
+  await bar(page, "grounding").click();
+  await expect(page).toHaveURL(/\?set=grounding$/);
+  await expect.poll(() => accent(page)).toBeGreaterThan(10);
+  await page.screenshot({
+    path: info.outputPath("set-grounding.png"),
+    fullPage: true,
+  });
+});
+
+test("the longest shortest cycle links its words, shows on the map and survives a reload", async ({
+  page,
+}, info) => {
+  await ready(page, WEBSTER);
+  const chain = page.locator("#summary .chain a");
+  await expect(chain).toHaveText(["bright", "light", "bright"]);
+  expect(await accent(page)).toBe(0);
+  await show(page, "cycle").click();
+  await expect(page).toHaveURL(/\?set=cycle$/);
+  await expect(show(page, "cycle")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#set h2")).toHaveText(
+    "Longest shortest loop, 2 words",
+  );
+  await expect.poll(() => accent(page)).toBeGreaterThan(10);
+  await page.screenshot({
+    path: info.outputPath("set-cycle.png"),
+    fullPage: true,
+  });
+  await page.reload();
+  await expect(page.locator("#set h2")).toHaveText(
+    "Longest shortest loop, 2 words",
+  );
+  await chain.first().click();
+  await expect(page).toHaveURL(/\/webster-1913\/bright\?set=cycle$/);
+  await expect(page.locator("#word h1")).toHaveText("bright");
+  await show(page, "cycle").click();
+  await expect(page).toHaveURL(/\/webster-1913\/bright$/);
+  await expect(page.locator("#set")).toBeHidden();
+});
+
+test("islands list each group and one island can be chosen", async ({
+  page,
+}, info) => {
+  await ready(page, WEBSTER);
+  await show(page, "islands").click();
+  await expect(page).toHaveURL(/\?set=islands$/);
+  await expect(page.locator("#set h2")).toHaveText(
+    "Islands, 1 island, 2 words",
+  );
+  await expect(page.locator("#set .island a")).toHaveText(["dog", "hound"]);
+  await page.screenshot({
+    path: info.outputPath("set-islands.png"),
+    fullPage: true,
+  });
+  await page.locator("#set .island > button").click();
+  await expect(page).toHaveURL(/\?set=island&w=dog$/);
+  await expect(page.locator("#set h2")).toHaveText("Island, 2 words");
+  await expect(show(page, "islands")).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(page.locator("#set h2")).toHaveText("Island, 2 words");
+  await page.goBack();
+  await expect(page.locator("#set h2")).toHaveText(
+    "Islands, 1 island, 2 words",
+  );
+  await show(page, "islands").click();
+  await expect(page.locator("#set")).toBeHidden();
+  await ready(page, `${WEBSTER}?set=island`);
+  await expect(page.locator("#set")).toBeHidden();
 });

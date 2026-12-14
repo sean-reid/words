@@ -10,7 +10,7 @@ import {
 import { mountPicker } from "./picker";
 import { shortName } from "./registry";
 import { type Cause, type Route, carrySearch, startRouter } from "./router";
-import { parseSet, setSearch } from "./sets";
+import { parseSelection, sameSelection, setSearch } from "./sets";
 import { activeSet, dataset, route as routeStore, settings } from "./state";
 import { footer, legend, ranks, rings, summary } from "./summary";
 
@@ -95,6 +95,32 @@ export function startApp(): void {
     }
   }
 
+  const markPressed = () => {
+    const key = activeSet.get()?.set.key;
+    for (const b of main.querySelectorAll<HTMLElement>(
+      "[aria-pressed][data-set]",
+    )) {
+      const on =
+        b.dataset.set === key ||
+        (b.dataset.set === "islands" && key === "island");
+      b.setAttribute("aria-pressed", String(on));
+    }
+  };
+
+  main.addEventListener("click", (e) => {
+    const b = (e.target as Element).closest<HTMLElement>("button[data-set]");
+    if (!b) return;
+    const key = b.dataset.set!;
+    const word = b.dataset.word ?? null;
+    const cur = activeSet.get();
+    const same = cur?.set.key === key && cur.word === word;
+    router.navigate(location.pathname + (same ? "" : setSearch(key, word)));
+    const map = $("map");
+    if (!same && map && map.getBoundingClientRect().top < 0) {
+      map.scrollIntoView({ block: "start" });
+    }
+  });
+
   function mountSummary(meta: Meta): void {
     $("legend")!.innerHTML = legend(meta, activeSet.get());
     $("summary")!.innerHTML = summary(meta, settings.get().functionWords);
@@ -103,25 +129,14 @@ export function startApp(): void {
     box.addEventListener("change", () =>
       settings.set({ functionWords: box.checked }),
     );
-    const key = $("legend")!;
-    key.addEventListener("click", (e) => {
-      const b = (e.target as Element).closest<HTMLElement>("[data-set]");
-      if (!b) return;
-      const next =
-        activeSet.get()?.key === b.dataset.set ? null : b.dataset.set!;
-      router.navigate(location.pathname + setSearch(next ?? null));
-    });
     unsubscribe?.();
     const stopSettings = settings.subscribe(({ functionWords }) => {
       box.checked = functionWords;
       $("ranks")!.innerHTML = ranks(meta, functionWords);
       $("rings")!.innerHTML = rings(meta, functionWords);
     });
-    const stopSet = activeSet.subscribe((set) => {
-      for (const b of key.querySelectorAll<HTMLElement>("[data-set]")) {
-        b.setAttribute("aria-pressed", String(b.dataset.set === set?.key));
-      }
-    });
+    const stopSet = activeSet.subscribe(markPressed);
+    markPressed();
     unsubscribe = () => {
       stopSettings();
       stopSet();
@@ -227,7 +242,8 @@ export function startApp(): void {
       JSON.stringify(current) === JSON.stringify(r);
     current = r;
     cause = sameView ? "pop" : why;
-    activeSet.set(parseSet(location.search));
+    const sel = parseSelection(location.search);
+    if (!sameSelection(sel, activeSet.get())) activeSet.set(sel);
     const mine = ++token;
     routeStore.set(r);
     picker.close();

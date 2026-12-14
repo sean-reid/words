@@ -51,7 +51,7 @@ describe.skipIf(!out)(
     });
 
     it("offers each set as a toggle with its count", () => {
-      const html = legend(meta, findSet("core"));
+      const html = legend(meta, { set: findSet("core")!, word: null });
       expect(html.match(/<button/g)).toHaveLength(SETS.length);
       expect(html).toContain('data-set="core" aria-pressed="true"');
       expect(html).toContain('data-set="kernel" aria-pressed="false"');

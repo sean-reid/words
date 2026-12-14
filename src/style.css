@@ -383,8 +383,9 @@ header {
   display: block;
   box-sizing: border-box;
   width: max(var(--w), var(--min));
+  min-width: max-content;
   min-height: 44px;
-  padding: 0.5rem 0 0;
+  padding: 0.5rem 0.5rem 0 0;
   border: 0;
   border-left: 2px solid var(--ink-soft);
   border-right: 2px solid var(--ink-soft);
@@ -434,7 +435,61 @@ header {
   color: var(--ink-soft);
 }
 
+#set .islands {
+  list-style: none;
+  margin: 0 0 0.8rem;
+  padding: 0;
+}
+
+#set .island {
+  padding: 0.4rem 0 0.6rem;
+  border-top: 1px solid var(--rule);
+}
+
+#set .island .wordlist {
+  margin-bottom: 0.2rem;
+}
+
+#set .island .note {
+  margin-top: -0.4rem;
+}
+
+#set .island > button {
+  min-height: 44px;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+button.show {
+  text-decoration: none;
+  min-height: 44px;
+  padding: 0 1rem;
+  font: inherit;
+  color: var(--ink);
+  background: none;
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+button.show[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.chain a {
+  display: inline-block;
+  padding: 0.5rem 0;
+}
+
 #set .more {
+  text-decoration: none;
   min-height: 44px;
   padding: 0 1rem;
   font: inherit;

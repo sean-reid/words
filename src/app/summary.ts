@@ -1,15 +1,15 @@
 import type { Meta } from "./data";
 import { wordHref } from "../ui/context";
 import { esc, fmt, num, plural } from "./html";
-import { findSet, type SetDef } from "./sets";
+import { findSet, type Selection } from "./sets";
 
 const BAR = ["core", "kernel-rest", "used", "never-used", "unreachable"];
 
-function pressed(active: SetDef | null, key: string): string {
-  return `data-set="${key}" aria-pressed="${active?.key === key}"`;
+function pressed(active: Selection | null, key: string): string {
+  return `data-set="${key}" aria-pressed="${active?.set.key === key}"`;
 }
 
-export function legend(meta: Meta, active: SetDef | null): string {
+export function legend(meta: Meta, active: Selection | null): string {
   const share = (n: number) => ((100 * n) / Math.max(1, meta.nodes)).toFixed(3);
   const segments = BAR.map((key, i) => {
     const set = findSet(key)!;
@@ -58,7 +58,7 @@ function cycles(meta: Meta): string {
   const chain = meta.longest_shortest_cycle;
   const loop =
     chain.length > 0
-      ? ` The longest of the shortest loops takes ${chain.length} steps:</p><p class="chain">${[...chain, chain[0]!].map(esc).join(" <i>→</i> ")}`
+      ? ` The longest of the shortest loops takes ${chain.length} steps:</p><p class="chain">${[...chain, chain[0]!].map((w) => wordLink(meta.id, w)).join(" <i>→</i> ")}</p><p><button type="button" class="show" data-set="cycle" aria-pressed="false">Show on map</button>`
       : "";
   return section(
     "Cycles",
@@ -77,7 +77,7 @@ function islands(meta: Meta): string {
     : "";
   return section(
     "Islands",
-    `<div class="big">${plural(n, "island")}</div>${note && `<p>${note}</p>`}`,
+    `<div class="big">${plural(n, "island")}</div>${note && `<p>${note}</p>`}${n > 0 ? `<p><button type="button" class="show" data-set="islands" aria-pressed="false">Show on map</button></p>` : ""}`,
   );
 }
 

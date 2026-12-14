@@ -13,6 +13,8 @@ export interface Highlight {
   bands: number;
   flags: number;
   accent?: boolean;
+  /** One byte per word; nonzero words are in the set. */
+  marks?: Uint8Array;
 }
 
 export interface Frame {
@@ -31,6 +33,7 @@ const FIELD_VS = `#version 300 es
 in uvec2 a_xy;
 in uint a_band;
 in uint a_flags;
+in uint a_mark;
 uniform vec2 u_centre;
 uniform vec2 u_scale;
 uniform float u_size;
@@ -38,6 +41,7 @@ uniform float u_hide;
 uniform int u_bands;
 uniform uint u_flags;
 uniform float u_on;
+uniform float u_marked;
 uniform float u_accent;
 uniform vec3 u_ink;
 uniform float u_alpha[${BANDS}];
@@ -52,7 +56,7 @@ void main() {
   if (u_hide > 0.5 && (a_flags & 8u) != 0u) a *= 0.2;
   vec3 col = u_col[a_band];
   if (u_on > 0.5) {
-    bool in_set = ((u_bands >> int(a_band)) & 1) == 1 || (a_flags & u_flags) != 0u;
+    bool in_set = ((u_bands >> int(a_band)) & 1) == 1 || (a_flags & u_flags) != 0u || (u_marked > 0.5 && a_mark != 0u);
     a = in_set ? min(1.0, a * 1.8 + 0.25) : a * 0.07;
     if (in_set) {
       sz *= 1.35;
@@ -134,6 +138,7 @@ export interface FieldData {
 }
 
 export interface Renderer {
+  setMarks(marks: Uint8Array | null): void;
   setNeighbourhood(sel: number, nbs: number[] | null): void;
   draw(f: Frame): void;
   destroy(): void;
@@ -165,6 +170,7 @@ export function createRenderer(
     [data.xy, "a_xy", 2, gl.UNSIGNED_SHORT],
     [data.band, "a_band", 1, gl.UNSIGNED_BYTE],
     [data.flags, "a_flags", 1, gl.UNSIGNED_BYTE],
+    [new Uint8Array(data.n), "a_mark", 1, gl.UNSIGNED_BYTE],
   ] as const;
   const owned: WebGLBuffer[] = [];
   for (const [arr, name, size, type] of fieldBufs) {
@@ -173,6 +179,15 @@ export function createRenderer(
     gl.enableVertexAttribArray(at);
     gl.vertexAttribIPointer(at, size, type, 0, 0);
   }
+
+  const markBuf = owned[3]!;
+  let marked = false;
+  const setMarks: Renderer["setMarks"] = (marks) => {
+    marked = marks !== null;
+    if (!marks) return;
+    gl.bindBuffer(gl.ARRAY_BUFFER, markBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, marks, gl.DYNAMIC_DRAW);
+  };
 
   const flatVao = gl.createVertexArray()!;
   const flatBuf = gl.createBuffer()!;
@@ -249,6 +264,7 @@ export function createRenderer(
     gl.uniform1f(loc(field, "u_size"), size);
     gl.uniform1f(loc(field, "u_hide"), f.hideFunction ? 1 : 0);
     gl.uniform1f(loc(field, "u_on"), f.highlight ? 1 : 0);
+    gl.uniform1f(loc(field, "u_marked"), marked ? 1 : 0);
     gl.uniform1f(loc(field, "u_accent"), f.highlight?.accent ? 1 : 0);
     gl.uniform3fv(loc(field, "u_ink"), f.palette.accent);
     gl.uniform1i(loc(field, "u_bands"), f.highlight?.bands ?? 0);
@@ -286,6 +302,7 @@ export function createRenderer(
   };
 
   return {
+    setMarks,
     setNeighbourhood,
     draw,
     destroy() {

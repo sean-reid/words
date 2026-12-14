@@ -124,7 +124,11 @@ test("clicking a word on the map opens its word view and URL", async ({
   await expect(
     page.locator("#word .ws-cols a", { hasText: "star" }),
   ).toBeVisible();
-  await expect.poll(() => accentPixels(page, box)).toBeGreaterThan(before + 20);
+  await map.scrollIntoViewIfNeeded();
+  const after = (await map.boundingBox())!;
+  await expect
+    .poll(() => accentPixels(page, after))
+    .toBeGreaterThan(before + 20);
   await page.screenshot({ path: info.outputPath("picked.png") });
 });
 
@@ -483,7 +487,9 @@ test("an empty click inside the map closes the word the same way", async ({
   await page.mouse.click(...onPage(box, "moon"));
   await expect(page).toHaveURL(`${DICT}/moon`);
   const before = await history(page);
-  await page.mouse.click(box.x + 4, box.y + 4);
+  await map.scrollIntoViewIfNeeded();
+  const now = (await map.boundingBox())!;
+  await page.mouse.click(now.x + 4, now.y + 4);
   await expect(page).toHaveURL(DICT);
   expect((await history(page)).length).toBe(before.length);
   await page.goBack();
@@ -495,6 +501,7 @@ test("an empty click inside the map closes the word the same way", async ({
   await via(page, "moon");
   await expect(page).toHaveURL(`${DICT}/moon`);
   const mid = await history(page);
+  await page.locator("#map").scrollIntoViewIfNeeded();
   const again = (await page.locator("#map").boundingBox())!;
   await page.mouse.click(again.x + 4, again.y + 4);
   await expect(page).toHaveURL(DICT);

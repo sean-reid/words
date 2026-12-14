@@ -64,13 +64,53 @@ export const SETS: readonly SetDef[] = [
   },
 ];
 
+const VIEWS: readonly SetDef[] = [
+  {
+    key: "cycle",
+    name: "Longest shortest loop",
+    bands: 0,
+    flags: 0,
+    count: () => 0,
+  },
+  {
+    key: "islands",
+    name: "Islands",
+    bands: 0,
+    flags: 0,
+    accent: true,
+    count: () => 0,
+  },
+  {
+    key: "island",
+    name: "Island",
+    bands: 0,
+    flags: 0,
+    accent: true,
+    count: () => 0,
+  },
+];
+
 export function findSet(key: string | null): SetDef | null {
-  return SETS.find((s) => s.key === key) ?? null;
+  return [...SETS, ...VIEWS].find((s) => s.key === key) ?? null;
 }
 
-export function parseSet(search: string): SetDef | null {
-  return findSet(new URLSearchParams(search).get("set"));
+export interface Selection {
+  set: SetDef;
+  /** A word in the island, for the island view. */
+  word: string | null;
 }
+
+export function parseSelection(search: string): Selection | null {
+  const q = new URLSearchParams(search);
+  const set = findSet(q.get("set"));
+  if (!set) return null;
+  if (set.key !== "island") return { set, word: null };
+  const word = q.get("w");
+  return word ? { set, word } : null;
+}
+
+export const sameSelection = (a: Selection | null, b: Selection | null) =>
+  a?.set === b?.set && a?.word === b?.word;
 
 export const inSet = (s: SetDef, band: number, flags: number): boolean =>
   ((s.bands >> band) & 1) === 1 || (flags & s.flags) !== 0;
@@ -94,5 +134,9 @@ export function members(
   return { ids: ids.slice(0, n), hidden };
 }
 
-export const setSearch = (key: string | null): string =>
-  key ? `?set=${encodeURIComponent(key)}` : "";
+export function setSearch(key: string | null, word: string | null = null) {
+  if (!key) return "";
+  const q = new URLSearchParams({ set: key });
+  if (word) q.set("w", word);
+  return `?${q}`;
+}
