@@ -116,9 +116,9 @@ export function startApp(): void {
       chain.querySelector<HTMLElement>("[data-rest]")!.hidden = !open;
       chain.querySelector<HTMLElement>("[data-gap]")!.hidden = open;
       more.setAttribute("aria-expanded", String(open));
-      more.textContent = open
-        ? "Show fewer"
-        : `Show all ${chain.querySelectorAll("a").length - 1} words`;
+      more.dataset.label ??= more.innerHTML;
+      if (open) more.textContent = "Show fewer";
+      else more.innerHTML = more.dataset.label;
       return;
     }
     const b = (e.target as Element).closest<HTMLElement>("button[data-set]");

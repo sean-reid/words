@@ -307,6 +307,8 @@ test("a long loop shows its head and closing word until expanded", async ({
   await expect(more).toHaveAttribute("aria-expanded", "true");
   await more.click();
   await expect(visible).toHaveCount(13);
+  await expect(more).toHaveText("Show all 450 words");
+  await expect(more.locator(".num")).toHaveCount(1);
 });
 
 const opacities = (page: Page) =>
