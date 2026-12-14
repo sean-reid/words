@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { blobPath, blobPaths } from "./fixtures/blobs";
 
 const DICT = "/shuowen";
 
@@ -62,13 +63,16 @@ test("suggestions and Enter wait for the end of an IME composition", async ({
 
 test("a character shows how it is built and its component links to that character", async ({
   page,
+  request,
 }) => {
   const requested: string[] = [];
   page.on("request", (r) => requested.push(new URL(r.url()).pathname));
   await page.goto(`${DICT}/${encodeURIComponent("元")}`);
   const line = page.locator("#word .ws-structure");
   await expect(line).toHaveText("From 一 and 兀.");
-  expect(requested.some((p) => p.endsWith("/structure.bin"))).toBe(true);
+  expect(requested).toContain(
+    await blobPath(request, "shuowen", "structure.bin"),
+  );
   await line.getByRole("link", { name: "一" }).click();
   await expect(page).toHaveURL(`${DICT}/${encodeURIComponent("一")}`);
   await expect(page.locator("#word h1")).toHaveText("一");
@@ -98,14 +102,17 @@ test("phonetics, readings and descriptions of form read as sentences", async ({
 
 test("a dictionary without structure never asks for structure.bin", async ({
   page,
+  request,
 }) => {
   const requested: string[] = [];
   page.on("request", (r) => requested.push(new URL(r.url()).pathname));
   await page.goto("/webster-1913/sun");
   await expect(page.locator("#word h1")).toHaveText("sun");
   await expect(page.locator("#word .ws-structure")).toHaveCount(0);
-  expect(requested.some((p) => p.endsWith(".bin"))).toBe(true);
-  expect(requested.some((p) => p.endsWith("/structure.bin"))).toBe(false);
+  const own = await blobPaths(request, "webster-1913");
+  expect(requested).toContain(own.get("graph.bin"));
+  const structure = await blobPath(request, "shuowen", "structure.bin");
+  expect(requested).not.toContain(structure);
 });
 
 test("Han headings are not slanted and only the Han runs are marked Traditional Chinese", async ({

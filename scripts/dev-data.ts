@@ -44,6 +44,20 @@ export function isGzip(file: string): boolean {
   }
 }
 
+function sniff(file: string): string {
+  const fd = openSync(file, "r");
+  try {
+    const head = Buffer.alloc(5);
+    readSync(fd, head, 0, 5, 0);
+    const text = head.toString("latin1");
+    if (text.startsWith("<svg")) return TYPES.svg!;
+    if (text.startsWith("{")) return TYPES.json!;
+    return "application/octet-stream";
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function devData(root: string): Plugin {
   return {
     name: "words-dev-data",
@@ -59,8 +73,12 @@ export function devData(root: string): Plugin {
           return res.end('{"error":"not found"}');
         }
         const ext = file.slice(file.lastIndexOf(".") + 1);
-        res.setHeader("content-type", TYPES[ext] ?? "application/octet-stream");
-        if (ext === "bin" && isGzip(file)) {
+        const stored = pathname.startsWith("/data/blobs/");
+        res.setHeader(
+          "content-type",
+          TYPES[ext] ?? (stored ? sniff(file) : "application/octet-stream"),
+        );
+        if ((ext === "bin" || stored) && isGzip(file)) {
           res.setHeader("content-encoding", "gzip");
         }
         res.setHeader("content-length", String(statSync(file).size));

@@ -22,9 +22,15 @@ export interface DictSummary {
   core: number;
 }
 
+export interface Entry extends DictSummary {
+  meta?: string;
+  thumb?: string;
+  path?: string;
+}
+
 export interface Index {
   version: string;
-  dictionaries: DictSummary[];
+  dictionaries: Entry[];
 }
 
 export interface FileInfo {
@@ -64,7 +70,7 @@ export interface Meta {
 export type Layout = ReturnType<typeof decodeLayout>;
 
 export interface Dataset {
-  dict: DictSummary;
+  dict: Entry;
   meta: Meta;
   words: Words;
   graph: Graph;
@@ -82,6 +88,33 @@ export interface Progress {
 const STRUCTURE = "structure.bin";
 const shardFile = (i: number) => `defs/${String(i).padStart(3, "0")}.bin`;
 const BINARIES = ["words.bin", "graph.bin", "layout.bin", "metrics.bin"];
+
+const blobUrl = (base: string, hash: string) => `${base}/blobs/${hash}`;
+
+export function metaUrl(base: string, index: Index, entry: Entry): string {
+  if (entry.meta) return blobUrl(base, entry.meta);
+  return `${base}/${entry.path ?? `${index.version}/${entry.id}`}/meta.json`;
+}
+
+export function fileUrl(
+  base: string,
+  index: Index,
+  entry: Entry,
+  meta: Meta,
+  file: string,
+): string {
+  if (!entry.meta) {
+    return `${base}/${entry.path ?? `${index.version}/${entry.id}`}/${file}`;
+  }
+  const info = meta.files.find((f) => f.file === file);
+  if (!info) throw new Error(`${entry.id} lists no ${file}`);
+  return blobUrl(base, info.sha256);
+}
+
+export function thumbUrl(base: string, index: Index, entry: Entry): string {
+  if (entry.meta) return entry.thumb ? blobUrl(base, entry.thumb) : "";
+  return `${base}/${entry.path ?? `${index.version}/${entry.id}`}/thumb.svg`;
+}
 
 export function createLoader(base = "/data", fetcher: typeof fetch = fetch) {
   let index: Promise<Index> | undefined;
@@ -151,10 +184,17 @@ export function createLoader(base = "/data", fetcher: typeof fetch = fetch) {
     return index;
   };
 
+  function entryOf(idx: Index, id: string): Entry {
+    const entry = idx.dictionaries.find((d) => d.id === id);
+    if (!entry) throw new Error(`unknown dictionary ${id}`);
+    return entry;
+  }
+
   async function loadMeta(id: string): Promise<Meta> {
-    const { version } = await loadIndex();
+    const idx = await loadIndex();
+    const entry = entryOf(idx, id);
     return remember(metas, id, async () =>
-      (await get(`${base}/${version}/${id}/meta.json`)).json(),
+      (await get(metaUrl(base, idx, entry))).json(),
     );
   }
 
@@ -163,9 +203,9 @@ export function createLoader(base = "/data", fetcher: typeof fetch = fetch) {
     onProgress?: (p: Progress) => void,
   ): Promise<Dataset> {
     const idx = await loadIndex();
-    const dict = idx.dictionaries.find((d) => d.id === id);
-    if (!dict) throw new Error(`unknown dictionary ${id}`);
+    const dict = entryOf(idx, id);
     const meta = await loadMeta(id);
+    const at = (file: string) => fileUrl(base, idx, dict, meta, file);
     const set = watchers.get(id) ?? new Set();
     if (onProgress) {
       set.add(onProgress);
@@ -181,19 +221,14 @@ export function createLoader(base = "/data", fetcher: typeof fetch = fetch) {
       };
       try {
         const [w, g, l, m] = await Promise.all(
-          BINARIES.map((f) =>
-            download(`${base}/${idx.version}/${id}/${f}`, tick),
-          ),
+          BINARIES.map((f) => download(at(f), tick)),
         );
         const words = decodeWords(w!);
         const structure = meta.files.some((f) => f.file === STRUCTURE)
           ? () =>
               remember(structures, id, async () => {
                 try {
-                  const buf = await download(
-                    `${base}/${idx.version}/${id}/${STRUCTURE}`,
-                    () => {},
-                  );
+                  const buf = await download(at(STRUCTURE), () => {});
                   return decodeStructure(buf, words.n);
                 } catch {
                   structures.delete(id);
@@ -214,10 +249,7 @@ export function createLoader(base = "/data", fetcher: typeof fetch = fetch) {
                   async () => {
                     try {
                       const [buf, { decodeDefs }] = await Promise.all([
-                        download(
-                          `${base}/${idx.version}/${id}/${shardFile(index)}`,
-                          () => {},
-                        ),
+                        download(at(shardFile(index)), () => {}),
                         import("../data/defs"),
                       ]);
                       const decoded = decodeDefs(buf, words.n);
@@ -261,10 +293,12 @@ export function createLoader(base = "/data", fetcher: typeof fetch = fetch) {
     }
   }
 
-  const thumbUrl = (version: string, id: string) =>
-    `${base}/${version}/${id}/thumb.svg`;
-
-  return { index: loadIndex, meta: loadMeta, dataset: loadDataset, thumbUrl };
+  return {
+    index: loadIndex,
+    meta: loadMeta,
+    dataset: loadDataset,
+    thumbUrl: (index: Index, entry: Entry) => thumbUrl(base, index, entry),
+  };
 }
 
 export type Loader = ReturnType<typeof createLoader>;

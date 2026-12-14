@@ -17,6 +17,7 @@ const notFound = () =>
   );
 
 const VERSION = /^\d{4}-\d{2}-\d{2}\.\d+$/;
+const HASH = /^[0-9a-f]{64}$/;
 
 export function dataKey(pathname: string): string | null {
   let rest: string;
@@ -27,6 +28,7 @@ export function dataKey(pathname: string): string | null {
   }
   if (rest.includes("\\")) return null;
   if (rest === "latest.json") return rest;
+  if (rest.startsWith("blobs/")) return HASH.test(rest.slice(6)) ? rest : null;
   const segments = rest.split("/");
   if (segments.some((s) => s === "" || s.startsWith("."))) return null;
   if (segments.length < 3 || !VERSION.test(segments[0] ?? "")) return null;

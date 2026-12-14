@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { blobPath, blobPaths } from "./fixtures/blobs";
 
 const shuowen = (ch: string) => `/shuowen/${encodeURIComponent(ch)}`;
 
@@ -101,21 +102,30 @@ test("the definition never overflows the page", async ({ page }) => {
 
 test("a shard that fails to load leaves the page without a definition", async ({
   page,
+  request,
 }) => {
-  await page.route("**/defs/*.bin", (r) => r.fulfill({ status: 503 }));
+  const shard = await blobPath(request, "webster-1913", "defs/000.bin");
+  await page.route(`**${shard}`, (r) => r.fulfill({ status: 503 }));
   await page.goto("/webster-1913/star");
   await expect(page.locator("#word .ws-lede")).toBeVisible();
   await expect(page.locator("#word .ws-def")).toHaveCount(0);
 });
 
-test("only the shard holding the word is requested", async ({ page }) => {
+test("only the shard holding the word is requested", async ({
+  page,
+  request,
+}) => {
   const requested: string[] = [];
   page.on("request", (r) => requested.push(new URL(r.url()).pathname));
   await page.goto("/webster-1913/star");
   await expect(page.locator("#word .ws-def")).toBeVisible();
-  const shards = requested.filter((p) => p.includes("/defs/"));
-  expect(shards).toHaveLength(1);
-  expect(shards[0]).toMatch(/\/webster-1913\/defs\/000\.bin$/);
+  const all = await blobPaths(request, "webster-1913");
+  const shards = [...all]
+    .filter(([f]) => f.startsWith("defs/"))
+    .map(([, p]) => p);
+  expect(requested.filter((p) => shards.includes(p))).toEqual([
+    all.get("defs/000.bin"),
+  ]);
 });
 
 test("the definition folds to one line, and the choice holds across words and reloads", async ({

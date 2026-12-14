@@ -124,7 +124,8 @@ test("thumbnails load when the panel first opens, not before", async ({
 }) => {
   const thumbs: string[] = [];
   page.on("request", (r) => {
-    if (r.url().endsWith("/thumb.svg")) thumbs.push(r.url());
+    if (r.resourceType() === "image" && r.url().includes("/data/"))
+      thumbs.push(r.url());
   });
   await page.goto(DICT);
   await expect(page.locator("#summary")).toContainText("12 words");

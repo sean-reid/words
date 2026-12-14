@@ -12,6 +12,7 @@ import { Miniflare } from "miniflare";
 import worker, { type Env } from "../../worker/index";
 
 const version = "2026-12-12.1";
+const blob = "ab".repeat(32);
 const graph = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
 const packed = new Uint8Array(gzipSync(Buffer.alloc(4096, 7), { level: 9 }));
 const unpacked = new Uint8Array(4096).fill(7);
@@ -66,6 +67,13 @@ beforeAll(async () => {
     httpMetadata: { contentType: "text/plain" },
   });
   await env.DATA.put(`${version}/webster-1913/packed.bin`, packed, {
+    httpMetadata: {
+      contentType: "application/octet-stream",
+      contentEncoding: "gzip",
+    },
+  });
+  await env.DATA.put(`blobs/${blob}`, graph);
+  await env.DATA.put(`blobs/${"cd".repeat(32)}`, packed, {
     httpMetadata: {
       contentType: "application/octet-stream",
       contentEncoding: "gzip",
@@ -136,6 +144,40 @@ describe("/data", () => {
     expect(res.status).toBe(404);
     expect(res.headers.get("cache-control")).toBe("public, max-age=60");
     expect(await res.json()).toEqual({ error: "not found" });
+  });
+
+  it("serves a blob by hash with immutable caching", async () => {
+    const res = await call(`/data/blobs/${blob}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe(
+      "public, max-age=31536000, immutable",
+    );
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(graph);
+  });
+
+  it("serves a gzip-stored blob decoded for a client that does not accept gzip", async () => {
+    const res = await call(`/data/blobs/${"cd".repeat(32)}`, {
+      headers: { "accept-encoding": "identity" },
+    });
+    expect(res.status).toBe(200);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(unpacked);
+  });
+
+  it("404s a blob that is not stored", async () => {
+    expect((await call(`/data/blobs/${"ef".repeat(32)}`)).status).toBe(404);
+  });
+
+  it.each([
+    "/data/blobs/",
+    "/data/blobs/abc",
+    `/data/blobs/${blob.toUpperCase()}`,
+    `/data/blobs/${blob}0`,
+    `/data/blobs/${blob}/extra`,
+    `/data/blobs/%2e%2e%2flatest.json`,
+    `/data/blobs/..%2F${blob}`,
+    `/data/blobs//${blob}`,
+  ])("rejects the blob path %s", async (p) => {
+    expect((await call(p)).status).toBe(404);
   });
 
   it("404s a miss on HEAD", async () => {
