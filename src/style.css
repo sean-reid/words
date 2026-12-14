@@ -319,23 +319,135 @@ header {
 }
 
 .legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.3rem 1.4rem;
-  padding: 0.8rem 2rem 1rem;
+  padding: 0.9rem 2rem 1rem;
   border-top: 1px solid var(--rule);
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   color: var(--ink-soft);
 }
 
-.legend > span::before {
+.legend button {
+  text-decoration: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.legend :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.bar {
+  display: flex;
+  gap: 2px;
+}
+
+.bar button {
+  flex: 1 1 0;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: var(--sw);
+}
+
+.bar[data-on] button[aria-pressed="false"] {
+  opacity: 0.35;
+}
+
+.bar button[aria-pressed="true"] {
+  box-shadow:
+    inset 0 0 0 2px var(--paper),
+    0 0 0 2px var(--accent);
+}
+
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1.2rem;
+  margin: 0.5rem 0 0.2rem;
+  padding: 0;
+  list-style: none;
+}
+
+.keys li::before {
   content: "";
   display: inline-block;
   width: 0.6rem;
   height: 0.6rem;
-  margin-right: 0.45rem;
+  margin-right: 0.4rem;
   background: var(--sw);
-  vertical-align: 0.05em;
+}
+
+.bracket {
+  display: block;
+  box-sizing: border-box;
+  width: max(var(--w), var(--min));
+  min-height: 44px;
+  padding: 0.5rem 0 0;
+  border: 0;
+  border-left: 2px solid var(--ink-soft);
+  border-right: 2px solid var(--ink-soft);
+  border-bottom: 2px solid var(--ink-soft);
+  background: none;
+  text-align: left;
+  white-space: nowrap;
+  margin-top: 0.4rem;
+}
+
+.bracket.kernel {
+  --min: 90px;
+}
+
+.bracket.grounding {
+  --min: 66px;
+  border-color: var(--accent);
+}
+
+.bracket > * {
+  margin-left: 0.2rem;
+}
+
+.bracket[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 600;
+  border-width: 3px;
+}
+
+.wordlist {
+  list-style: none;
+  margin: 0 0 0.8rem;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+
+.wordlist a {
+  display: inline-block;
+  padding: 0.7rem 0;
+}
+
+#set .note {
+  margin: 0 0 0.6rem;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+#set .more {
+  min-height: 44px;
+  padding: 0 1rem;
+  font: inherit;
+  color: var(--ink);
+  background: none;
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+#set .more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 aside {
@@ -626,7 +738,6 @@ footer p {
 
   .legend {
     padding: 0.7rem 1.1rem;
-    font-size: 0.85rem;
   }
 
   aside {

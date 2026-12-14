@@ -18,7 +18,13 @@ import {
 import { layoutCaptions, spreadRadii } from "./captions";
 import { attachInput } from "./input";
 import { NEIGHBOURHOOD_CAP, neighbourhood, rankOf } from "./neighbourhood";
-import { type Palette, type Renderer, type Rgb, createRenderer } from "./gl";
+import {
+  type Highlight,
+  type Palette,
+  type Renderer,
+  type Rgb,
+  createRenderer,
+} from "./gl";
 import { Collider, labelBudget } from "./labels";
 
 export interface MapData {
@@ -37,6 +43,8 @@ export { NEIGHBOURHOOD_CAP };
 
 export interface MapOptions {
   hideFunctionWords?: boolean;
+  /** Words outside this set dim and go unlabelled. */
+  highlight?: Highlight | null;
   /** Words shorter than this many letters get no label. Default 3. */
   minLabel?: number;
 }
@@ -180,6 +188,7 @@ export function createMap(
       height,
       dpr,
       hideFunction: !!options.hideFunctionWords,
+      highlight: options.highlight ?? null,
       palette: theme.palette,
     });
     drawOverlay(k);
@@ -256,7 +265,13 @@ export function createMap(
         h: size * 1.5,
       });
     }
+    const hl = options.highlight;
+    const outside = (id: number) =>
+      !!hl &&
+      !((hl.bands >> data.band[id]!) & 1) &&
+      !(data.flags[id]! & hl.flags);
     const consider = (id: number): boolean => {
+      if (outside(id)) return false;
       if (wordOf(id).length < (options.minLabel ?? 3)) return false;
       visible++;
       if (

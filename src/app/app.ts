@@ -9,8 +9,9 @@ import {
 } from "./pages";
 import { mountPicker } from "./picker";
 import { shortName } from "./registry";
-import { type Cause, type Route, startRouter } from "./router";
-import { dataset, route as routeStore, settings } from "./state";
+import { type Cause, type Route, carrySearch, startRouter } from "./router";
+import { parseSet, setSearch } from "./sets";
+import { activeSet, dataset, route as routeStore, settings } from "./state";
 import { footer, legend, ranks, rings, summary } from "./summary";
 
 const loader = createLoader();
@@ -95,19 +96,36 @@ export function startApp(): void {
   }
 
   function mountSummary(meta: Meta): void {
-    $("legend")!.innerHTML = legend(meta);
+    $("legend")!.innerHTML = legend(meta, activeSet.get());
     $("summary")!.innerHTML = summary(meta, settings.get().functionWords);
     $("foot")!.innerHTML = footer(meta);
     const box = $<HTMLInputElement>("function-words")!;
     box.addEventListener("change", () =>
       settings.set({ functionWords: box.checked }),
     );
+    const key = $("legend")!;
+    key.addEventListener("click", (e) => {
+      const b = (e.target as Element).closest<HTMLElement>("[data-set]");
+      if (!b) return;
+      const next =
+        activeSet.get()?.key === b.dataset.set ? null : b.dataset.set!;
+      router.navigate(location.pathname + setSearch(next ?? null));
+    });
     unsubscribe?.();
-    unsubscribe = settings.subscribe(({ functionWords }) => {
+    const stopSettings = settings.subscribe(({ functionWords }) => {
       box.checked = functionWords;
       $("ranks")!.innerHTML = ranks(meta, functionWords);
       $("rings")!.innerHTML = rings(meta, functionWords);
     });
+    const stopSet = activeSet.subscribe((set) => {
+      for (const b of key.querySelectorAll<HTMLElement>("[data-set]")) {
+        b.setAttribute("aria-pressed", String(b.dataset.set === set?.key));
+      }
+    });
+    unsubscribe = () => {
+      stopSettings();
+      stopSet();
+    };
   }
 
   async function load(id: string, mine: number): Promise<void> {
@@ -147,10 +165,13 @@ export function startApp(): void {
           word: $("word")!,
           path: $("path")!,
           search,
-          navigate: (path, replace) => router.navigate(path, replace),
+          navigate: (path, replace) =>
+            router.navigate(carrySearch(path, location), replace),
           leave: (path) => router.leave(path),
           route: routeStore,
           settings,
+          set: $("set")!,
+          activeSet,
         },
         data,
       );
@@ -200,8 +221,13 @@ export function startApp(): void {
   }
 
   function render(r: Route, why: Cause): void {
+    const sameView =
+      current.kind === r.kind &&
+      (r.kind === "word" || r.kind === "dict") &&
+      JSON.stringify(current) === JSON.stringify(r);
     current = r;
-    cause = why;
+    cause = sameView ? "pop" : why;
+    activeSet.set(parseSet(location.search));
     const mine = ++token;
     routeStore.set(r);
     picker.close();

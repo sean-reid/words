@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Meta } from "../../src/app/data";
+import { findSet, SETS } from "../../src/app/sets";
 import { footer, legend, ranks, rings, summary } from "../../src/app/summary";
 
 const out = process.env.WORDGRAPH_OUT;
@@ -49,12 +50,16 @@ describe.skipIf(!out)(
       expect(rings(meta, true).split("</li>").length).toBeGreaterThan(1);
     });
 
-    it("lists a band count for each ring", () => {
-      const html = legend(meta);
-      meta.bands.forEach((b, i) => {
-        expect(html).toContain(`var(--grey-${i})`);
-        expect(html).toContain(`<span class="num">${n(b)}</span>`);
-      });
+    it("offers each set as a toggle with its count", () => {
+      const html = legend(meta, findSet("core"));
+      expect(html.match(/<button/g)).toHaveLength(SETS.length);
+      expect(html).toContain('data-set="core" aria-pressed="true"');
+      expect(html).toContain('data-set="kernel" aria-pressed="false"');
+      for (const s of SETS) {
+        expect(html).toContain(`data-set="${s.key}"`);
+        expect(html).toContain(`<span class="num">${n(s.count(meta))}</span>`);
+      }
+      expect(legend(meta, null)).not.toContain('aria-pressed="true"');
     });
 
     it("links the source, the reference and the code, and states the licence", () => {

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { parseRoute, routePath, shouldIntercept } from "../../src/app/router";
+import {
+  carrySearch,
+  parseRoute,
+  routePath,
+  shouldIntercept,
+} from "../../src/app/router";
 
 describe("parseRoute", () => {
   it.each([
@@ -78,5 +83,27 @@ describe("shouldIntercept", () => {
     ["a same-page hash", click(), link("https://words.example/#top")],
   ])("leaves %s to the browser", (_n, c, a) => {
     expect(shouldIntercept(c, a, here)).toBe(false);
+  });
+});
+
+describe("carrySearch", () => {
+  const here = { pathname: "/webster-1913", search: "?set=core" };
+  it("keeps the query on links within the dictionary", () => {
+    expect(carrySearch("/webster-1913/sun", here)).toBe(
+      "/webster-1913/sun?set=core",
+    );
+    expect(carrySearch("/webster-1913/sun#a", here)).toBe(
+      "/webster-1913/sun?set=core#a",
+    );
+  });
+  it("leaves other dictionaries, the index and explicit queries alone", () => {
+    expect(carrySearch("/wordnet/sun", here)).toBe("/wordnet/sun");
+    expect(carrySearch("/", here)).toBe("/");
+    expect(carrySearch("/webster-1913?set=used", here)).toBe(
+      "/webster-1913?set=used",
+    );
+    expect(
+      carrySearch("/webster-1913/sun", { pathname: "/x", search: "" }),
+    ).toBe("/webster-1913/sun");
   });
 });

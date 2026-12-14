@@ -10,6 +10,8 @@ import { neighbours } from "../graph/neighbours";
 import type { Dataset } from "./data";
 import type { Route } from "./router";
 import type { Store } from "./state";
+import type { SetDef } from "./sets";
+import { mountSetList } from "./setlist";
 
 export interface Host {
   map: HTMLElement;
@@ -20,6 +22,8 @@ export interface Host {
   leave(path: string): void;
   route: Store<Route>;
   settings: Store<{ functionWords: boolean }>;
+  set: HTMLElement;
+  activeSet: Store<SetDef | null>;
 }
 
 function mapData({ words, graph, metrics, layout }: Dataset): MapData {
@@ -140,6 +144,27 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
   const neighboursOf = memo(CACHED, (id: number) =>
     neighbours(data.graph, data.metrics, id),
   );
+
+  const renderSet = mountSetList(host.set, data);
+  const paintSet = () => {
+    const set = host.activeSet.get();
+    const hide = !host.settings.get().functionWords;
+    map?.setOptions({
+      highlight: set && {
+        bands: set.bands,
+        flags: set.flags,
+        accent: set.accent,
+      },
+    });
+    renderSet({ set, hideFunction: hide });
+  };
+  onExit(host.activeSet.subscribe(paintSet));
+  onExit(host.settings.subscribe(paintSet));
+  onExit(() => {
+    host.set.hidden = true;
+    host.set.replaceChildren();
+  });
+  paintSet();
 
   let shown = -2;
   const paint = () => {

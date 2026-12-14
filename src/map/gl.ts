@@ -9,6 +9,12 @@ export interface Palette {
   bands: Rgb[];
 }
 
+export interface Highlight {
+  bands: number;
+  flags: number;
+  accent?: boolean;
+}
+
 export interface Frame {
   x: number;
   y: number;
@@ -17,6 +23,7 @@ export interface Frame {
   height: number;
   dpr: number;
   hideFunction: boolean;
+  highlight: Highlight | null;
   palette: Palette;
 }
 
@@ -28,6 +35,11 @@ uniform vec2 u_centre;
 uniform vec2 u_scale;
 uniform float u_size;
 uniform float u_hide;
+uniform int u_bands;
+uniform uint u_flags;
+uniform float u_on;
+uniform float u_accent;
+uniform vec3 u_ink;
 uniform float u_alpha[${BANDS}];
 uniform vec3 u_col[${BANDS}];
 out vec4 v_col;
@@ -38,7 +50,16 @@ void main() {
   float sz = max(u_size, 1.0);
   float a = u_alpha[a_band] * (u_size * u_size) / (sz * sz);
   if (u_hide > 0.5 && (a_flags & 8u) != 0u) a *= 0.2;
-  v_col = vec4(u_col[a_band], a);
+  vec3 col = u_col[a_band];
+  if (u_on > 0.5) {
+    bool in_set = ((u_bands >> int(a_band)) & 1) == 1 || (a_flags & u_flags) != 0u;
+    a = in_set ? min(1.0, a * 1.8 + 0.25) : a * 0.07;
+    if (in_set) {
+      sz *= 1.35;
+      if (u_accent > 0.5) { col = u_ink; a = 1.0; }
+    }
+  }
+  v_col = vec4(col, a);
   v_sz = sz;
   gl_PointSize = sz;
 }`;
@@ -227,6 +248,11 @@ export function createRenderer(
     gl.uniform2fv(loc(field, "u_scale"), scale);
     gl.uniform1f(loc(field, "u_size"), size);
     gl.uniform1f(loc(field, "u_hide"), f.hideFunction ? 1 : 0);
+    gl.uniform1f(loc(field, "u_on"), f.highlight ? 1 : 0);
+    gl.uniform1f(loc(field, "u_accent"), f.highlight?.accent ? 1 : 0);
+    gl.uniform3fv(loc(field, "u_ink"), f.palette.accent);
+    gl.uniform1i(loc(field, "u_bands"), f.highlight?.bands ?? 0);
+    gl.uniform1ui(loc(field, "u_flags"), f.highlight?.flags ?? 0);
     gl.uniform1fv(
       loc(field, "u_alpha"),
       FIELD_ALPHA.map((a) => Math.min(1, a * 0.7 * dense)),

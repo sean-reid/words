@@ -1,20 +1,30 @@
 import type { Meta } from "./data";
 import { wordHref } from "../ui/context";
-import { esc, num, plural } from "./html";
+import { esc, fmt, num, plural } from "./html";
+import { findSet, type SetDef } from "./sets";
 
-export const BAND_NAMES = [
-  "Core",
-  "Kernel",
-  "Used",
-  "Never used",
-  "Unreachable",
-];
+const BAR = ["core", "kernel-rest", "used", "never-used", "unreachable"];
 
-export function legend(meta: Meta): string {
-  return BAND_NAMES.map(
-    (name, i) =>
-      `<span style="--sw: var(--grey-${i})">${name} ${num(meta.bands[i] ?? 0)}</span>`,
-  ).join("");
+function pressed(active: SetDef | null, key: string): string {
+  return `data-set="${key}" aria-pressed="${active?.key === key}"`;
+}
+
+export function legend(meta: Meta, active: SetDef | null): string {
+  const share = (n: number) => ((100 * n) / Math.max(1, meta.nodes)).toFixed(3);
+  const segments = BAR.map((key, i) => {
+    const set = findSet(key)!;
+    const count = set.count(meta);
+    return `<button type="button" ${pressed(active, key)} style="--sw: var(--grey-${i}); flex-grow: ${count}" aria-label="${set.name}, ${fmt(count)} words"></button>`;
+  }).join("");
+  const keys = BAR.map((key, i) => {
+    const set = findSet(key)!;
+    return `<li style="--sw: var(--grey-${i})">${set.name} <span class="num">${num(set.count(meta))}</span></li>`;
+  }).join("");
+  const bracket = (key: string, width: number) => {
+    const set = findSet(key)!;
+    return `<button type="button" class="bracket ${key}" ${pressed(active, key)} style="--w: ${share(width)}%">${set.name} <span class="num">${num(set.count(meta))}</span></button>`;
+  };
+  return `<div class="bar"${active ? " data-on" : ""}>${segments}</div><ul class="keys">${keys}</ul>${bracket("kernel", meta.kernel)}${bracket("grounding", meta.grounding_set)}`;
 }
 
 const section = (title: string, body: string): string =>

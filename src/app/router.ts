@@ -67,6 +67,20 @@ export function shouldIntercept(
   return !(samePage && url.hash !== "");
 }
 
+/** Keeps the query of the current page on a link within the same dictionary. */
+export function carrySearch(
+  path: string,
+  here: { pathname: string; search: string },
+): string {
+  if (!here.search || path.includes("?")) return path;
+  const dict = (p: string) => p.split(/[?#]/)[0]!.split("/")[1] ?? "";
+  if (dict(path) === "" || dict(path) !== dict(here.pathname)) return path;
+  const at = path.indexOf("#");
+  return at < 0
+    ? path + here.search
+    : path.slice(0, at) + here.search + path.slice(at);
+}
+
 export interface Router {
   navigate(path: string, replace?: boolean): void;
   // Goes back when the previous entry is `path`, otherwise replaces the current entry.
@@ -89,7 +103,7 @@ export function startRouter(
     if (!shouldIntercept(e, a, location)) return;
     e.preventDefault();
     const url = new URL(a.href);
-    navigate(url.pathname + url.search + url.hash);
+    navigate(carrySearch(url.pathname + url.search + url.hash, location));
   });
   let back = false;
   addEventListener("popstate", () => {
@@ -110,7 +124,7 @@ export function startRouter(
     if (prevOf() === path) {
       back = true;
       history.back();
-    } else navigate(path, true);
+    } else navigate(carrySearch(path, location), true);
   }
   show("load");
   return { navigate, leave };
