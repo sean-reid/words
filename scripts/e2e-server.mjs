@@ -9,6 +9,9 @@ const SOURCES = [
   ["webster-1913", "tools/wordgraph/tests/fixtures/webster-mini.txt"],
   ["shuowen", "tools/wordgraph/tests/fixtures/shuowen-mini.tar.gz"],
   ["wordnet", "tools/wordgraph/tests/fixtures/wordnet-senses"],
+  ["wiktionary-ja", "tools/wordgraph/tests/fixtures/wiktionary-ja.jsonl"],
+  ["wiktionary-zh", "tools/wordgraph/tests/fixtures/wiktionary-zh.jsonl"],
+  ["wiktionary-vi", "tools/wordgraph/tests/fixtures/wiktionary-vi.jsonl"],
 ];
 const BIN = "tools/wordgraph/target/release/wordgraph";
 

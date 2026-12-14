@@ -29,18 +29,24 @@ describe("groupDicts", () => {
     "wiktionary-fr",
     "wordnet",
     "wiktionary-de",
+    "wiktionary-vi",
     "webster-1913",
+    "wiktionary-zh",
+    "wiktionary-ja",
   ];
   const groups = groupDicts(ids.map((id) => dict(id)));
 
   it("puts English first, then the rest by English name", () => {
     expect(groups.map((g) => g.language.english)).toEqual([
       "English",
+      "Chinese",
       "Classical Chinese",
       "French",
       "German",
+      "Japanese",
       "Russian",
       "Toki Pona",
+      "Vietnamese",
     ]);
   });
 
@@ -59,6 +65,12 @@ describe("groupDicts", () => {
       "Portuguese",
       "Spanish",
     ]);
+  });
+
+  it("tags the Chinese group as Traditional Chinese", () => {
+    const zh = groups.find((g) => g.language.code === "zh")!;
+    expect(zh.language.tag).toBe("zh-Hant");
+    expect(zh.dicts.map((d) => d.id)).toEqual(["wiktionary-zh"]);
   });
 
   it("keeps the order dictionaries arrive in within a group", () => {
@@ -93,6 +105,7 @@ describe("names", () => {
     expect(displayName(dict("toki-pona"))).toBe("lipu Linku");
     expect(shortName(dict("shuowen"))).toBe("Shuowen 說文解字");
     expect(shortName(dict("webster-1913"))).toBe("Webster's 1913");
+    expect(shortName(dict("wiktionary-vi"))).toBe("Wiktionary VI");
   });
 
   it("falls back to the published name for an unknown id", () => {

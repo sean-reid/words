@@ -1,6 +1,6 @@
 use crate::language::{
-    CZECH, DUTCH, ENGLISH, FRENCH, GERMAN, GREEK, ITALIAN, Language, POLISH, PORTUGUESE, RUSSIAN,
-    SHUOWEN, SIMPLE_ENGLISH, SPANISH, TOKI_PONA,
+    CHINESE, CZECH, DUTCH, ENGLISH, FRENCH, GERMAN, GREEK, ITALIAN, JAPANESE, Language, POLISH,
+    PORTUGUESE, RUSSIAN, SHUOWEN, SIMPLE_ENGLISH, SPANISH, TOKI_PONA, VIETNAMESE,
 };
 use std::ops::Range;
 
@@ -164,6 +164,27 @@ pub const SOURCES: &[Info] = &[
         id: "wiktionary-it",
         name: "Italian Wiktionary",
         url: "https://it.wiktionary.org/",
+        licence: "CC BY-SA 4.0",
+    },
+    Info {
+        lang: &JAPANESE,
+        id: "wiktionary-ja",
+        name: "ウィクショナリー日本語版",
+        url: "https://ja.wiktionary.org/",
+        licence: "CC BY-SA 4.0",
+    },
+    Info {
+        lang: &CHINESE,
+        id: "wiktionary-zh",
+        name: "維基詞典",
+        url: "https://zh.wiktionary.org/",
+        licence: "CC BY-SA 4.0",
+    },
+    Info {
+        lang: &VIETNAMESE,
+        id: "wiktionary-vi",
+        name: "Từ điển mở Wiktionary",
+        url: "https://vi.wiktionary.org/",
         licence: "CC BY-SA 4.0",
     },
     Info {

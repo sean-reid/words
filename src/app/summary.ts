@@ -115,6 +115,9 @@ const SOURCE_NAMES: Record<string, string> = {
   "wiktionary-pt": "Portuguese Wiktionary",
   "wiktionary-es": "Spanish Wiktionary",
   "wiktionary-it": "Italian Wiktionary",
+  "wiktionary-ja": "Japanese Wiktionary",
+  "wiktionary-zh": "Chinese Wiktionary",
+  "wiktionary-vi": "Vietnamese Wiktionary",
   "toki-pona": "lipu Linku",
   shuowen: "shuowenjiezi/shuowen",
 };

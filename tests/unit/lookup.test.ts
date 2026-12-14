@@ -19,6 +19,22 @@ describe("word lookup", () => {
     expect(spellings("GOD")).toEqual(["GOD", "god", "God"]);
   });
 
+  it("reads a decomposed Vietnamese word as its composed headword", () => {
+    const vi = ["người", "nước"];
+    const w: Words = {
+      n: vi.length,
+      word: (id) => vi[id]!,
+      find: (x) => vi.indexOf(x),
+      prefix: (p, limit) =>
+        vi.flatMap((x, i) => (x.startsWith(p) ? [i] : [])).slice(0, limit),
+    };
+    const typed = "người".normalize("NFD");
+    expect(typed).not.toBe("người");
+    expect(spellings(typed)).toContain("người");
+    expect(findWord(w, typed)).toBe(0);
+    expect(suggest(w, "nướ".normalize("NFD"))).toEqual([1]);
+  });
+
   it("finds a capitalised headword from a lowercase path", () => {
     expect(findWord(words, "haus")).toBe(0);
     expect(findWord(words, "Haus")).toBe(0);
