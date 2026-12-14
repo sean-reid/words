@@ -315,6 +315,7 @@ fn absorb(scan: &mut Scan, line: Line, lang: &Language, entry_forms: bool) {
     let mut text = String::new();
     let mut senses = Vec::new();
     let mut stub_seen = false;
+    let mut seen = HashSet::new();
     let pos = Some(line.pos.clone()).filter(|p| !p.is_empty() && p != "unknown");
     for sense in &line.senses {
         let target = sense
@@ -383,6 +384,10 @@ fn absorb(scan: &mut Scan, line: Line, lang: &Language, entry_forms: bool) {
             } else {
                 g
             };
+            // A subsense repeats its parent's gloss before its own.
+            if !seen.insert(g.clone()) {
+                continue;
+            }
             senses.push(Part {
                 pos: pos.clone(),
                 range: text.len()..text.len() + g.len(),
@@ -458,6 +463,16 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn a_parent_gloss_repeated_by_its_subsenses_is_kept_once() {
+        let data = r#"{"word": "strike", "lang_code": "en", "pos": "verb", "senses": [{"glosses": ["To have a sharp effect."]}, {"glosses": ["To have a sharp effect.", "To hit."]}, {"glosses": ["To have a sharp effect.", "To delete."]}, {"glosses": ["To hit."]}]}
+"#;
+        let s = scan_lines(data.as_bytes(), &ENGLISH, false).unwrap();
+        assert_eq!(
+            text_of(&s, "strike"),
+            ["To have a sharp effect.\nTo hit.\nTo delete.\n"]
+        );
+    }
     #[test]
     fn keeps_each_pos_of_a_word_as_its_own_entry() {
         let s = fixture();
