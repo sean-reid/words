@@ -1,10 +1,12 @@
 use crate::language::{
-    CHINESE, CZECH, DUTCH, ENGLISH, FRENCH, GERMAN, GREEK, ITALIAN, JAPANESE, Language, POLISH,
-    PORTUGUESE, RUSSIAN, SHUOWEN, SIMPLE_ENGLISH, SPANISH, TOKI_PONA, VIETNAMESE,
+    CHINESE, CZECH, DUTCH, ENGLISH, ESPERANTO, FRENCH, GERMAN, GREEK, ITALIAN, JAPANESE, Language,
+    POLISH, PORTUGUESE, RUSSIAN, SHUOWEN, SIMPLE_ENGLISH, SPANISH, TOKI_PONA, VIETNAMESE,
 };
 use std::ops::Range;
 
+pub mod revo;
 pub mod shuowen;
+mod tarball;
 pub mod toki_pona;
 pub mod webster;
 pub mod wiktionary;
@@ -200,5 +202,12 @@ pub const SOURCES: &[Info] = &[
         name: "Shuowen Jiezi (說文解字)",
         url: "https://github.com/shuowenjiezi/shuowen",
         licence: "Apache-2.0 (text public domain)",
+    },
+    Info {
+        lang: &ESPERANTO,
+        id: "reta-vortaro",
+        name: "Reta Vortaro",
+        url: "https://github.com/revuloj/revo-fonto",
+        licence: "GPL-2.0",
     },
 ];

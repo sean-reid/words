@@ -78,8 +78,9 @@ mod tests {
     use crate::definitions::{DefSense, Link};
     use crate::graph::Graph;
     use crate::language::{
-        CHINESE, CZECH, DUTCH, ENGLISH, FRENCH, GERMAN, GREEK, ITALIAN, JAPANESE, Language, POLISH,
-        PORTUGUESE, RUSSIAN, SHUOWEN, SIMPLE_ENGLISH, SPANISH, TOKI_PONA, VIETNAMESE,
+        CHINESE, CZECH, DUTCH, ENGLISH, ESPERANTO, FRENCH, GERMAN, GREEK, ITALIAN, JAPANESE,
+        Language, POLISH, PORTUGUESE, RUSSIAN, SHUOWEN, SIMPLE_ENGLISH, SPANISH, TOKI_PONA,
+        VIETNAMESE,
     };
     use crate::source::{Entry, Forms};
     use std::collections::BTreeSet;
@@ -301,6 +302,25 @@ mod tests {
         assert!(assert_links_are_the_edges(&toki, &none, &TOKI_PONA, false) > 0);
         let shuowen = crate::source::shuowen::parse(&fixture("shuowen-mini.tar.gz")).unwrap();
         assert!(assert_links_are_the_edges(&shuowen.entries, &none, &SHUOWEN, false) > 0);
+        let revo = crate::source::revo::parse(&fixture("revo-mini.tar.gz")).unwrap();
+        assert!(assert_links_are_the_edges(&revo, &none, &ESPERANTO, false) > 0);
+    }
+
+    #[test]
+    fn an_inflected_esperanto_token_links_to_its_headword() {
+        let revo = crate::source::revo::parse(&fixture("revo-mini.tar.gz")).unwrap();
+        let (g, _, defs) = Graph::build_with_definitions(&revo, &[], &ESPERANTO);
+        let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+        let sense = &defs[id("malbona")][0];
+        let linked: Vec<(&str, usize)> = sense
+            .links
+            .iter()
+            .map(|l| {
+                let at = l.start as usize;
+                (&sense.text[at..at + l.len as usize], l.node as usize)
+            })
+            .collect();
+        assert_eq!(linked, [("bona", id("bona")), ("vortoj", id("vorto"))]);
     }
 
     /// The text each link of the word `w` covers, with its node.

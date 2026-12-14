@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { DictSummary, Index } from "../../src/app/data";
+import { MIN_LABEL } from "../../src/app/explorer";
 import { nameHtml, panelHtml } from "../../src/app/picker";
 import {
   displayName,
   groupDicts,
+  nameLang,
   OTHER,
   shortName,
 } from "../../src/app/registry";
@@ -24,6 +26,7 @@ const thumb = (version: string, id: string) => `/t/${version}/${id}.svg`;
 describe("groupDicts", () => {
   const ids = [
     "toki-pona",
+    "reta-vortaro",
     "wiktionary-ru",
     "shuowen",
     "wiktionary-fr",
@@ -41,6 +44,7 @@ describe("groupDicts", () => {
       "English",
       "Chinese",
       "Classical Chinese",
+      "Esperanto",
       "French",
       "German",
       "Japanese",
@@ -103,6 +107,8 @@ describe("names", () => {
     expect(displayName(dict("wiktionary-it"))).toBe("Wikizionario");
     expect(shortName(dict("wiktionary-simple"))).toBe("Simple English");
     expect(displayName(dict("toki-pona"))).toBe("lipu Linku");
+    expect(displayName(dict("reta-vortaro"))).toBe("Reta Vortaro");
+    expect(nameLang("reta-vortaro")).toBe("eo");
     expect(shortName(dict("shuowen"))).toBe("Shuowen 說文解字");
     expect(shortName(dict("webster-1913"))).toBe("Webster's 1913");
     expect(shortName(dict("wiktionary-vi"))).toBe("Wiktionary VI");
@@ -175,5 +181,13 @@ describe("nameHtml", () => {
     expect(nameHtml("Shuowen 說文解字", "en")).toBe(
       '<span lang="en">Shuowen </span><span lang="zh-Hant">說文解字</span>',
     );
+  });
+});
+
+describe("MIN_LABEL", () => {
+  it("labels two-letter Esperanto headwords such as ĉu and la", () => {
+    expect(MIN_LABEL["reta-vortaro"]).toBe(2);
+    expect(MIN_LABEL["toki-pona"]).toBe(2);
+    expect(MIN_LABEL["shuowen"]).toBe(1);
   });
 });

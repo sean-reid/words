@@ -6,7 +6,7 @@ import { publishDict, publishLatest } from "./publish-data.mjs";
 
 const BIN = "tools/wordgraph/target/release/wordgraph";
 const usage = `usage: data-local.mjs <id>=<source> ...
-  ids: webster-1913, wordnet, wiktionary-en, wiktionary-fr, wiktionary-de, wiktionary-ru, wiktionary-nl, wiktionary-pl, wiktionary-cs, wiktionary-el, wiktionary-simple, wiktionary-pt, wiktionary-es, wiktionary-it, wiktionary-ja, wiktionary-zh, wiktionary-vi, toki-pona, shuowen
+  ids: webster-1913, wordnet, wiktionary-en, wiktionary-fr, wiktionary-de, wiktionary-ru, wiktionary-nl, wiktionary-pl, wiktionary-cs, wiktionary-el, wiktionary-simple, wiktionary-pt, wiktionary-es, wiktionary-it, wiktionary-ja, wiktionary-zh, wiktionary-vi, toki-pona, shuowen, reta-vortaro
   WORDS_DATA is the output directory (default node_modules/.cache/words-data)`;
 
 async function main() {

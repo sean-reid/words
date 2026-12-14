@@ -1,7 +1,6 @@
 mod clause;
-mod tarball;
 
-use super::Entry;
+use super::{Entry, tarball};
 use anyhow::{Context, Result, bail};
 use clause::{Reference, Text};
 use flate2::read::GzDecoder;

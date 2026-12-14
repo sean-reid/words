@@ -74,6 +74,8 @@ pub enum Table {
     WordnetExceptions,
     /// Hand-kept English irregulars and the English suffix rules.
     EnglishRules,
+    /// Esperanto's regular endings, word classes and affixes.
+    Esperanto,
 }
 
 pub const ENGLISH: Language = Language {
@@ -385,6 +387,24 @@ pub const ITALIAN: Language = Language {
     scrub_glosses: false,
 };
 
+pub const ESPERANTO: Language = Language {
+    code: "eo",
+    tokenizer: Tokenizer::Words,
+    cased: true,
+    keep_case: true,
+    capital_names: false,
+    form_categories: &[],
+    placeholders: &[],
+    tables: &[Table::Esperanto],
+    function_words: include_str!("../data/esperanto/function-words.txt"),
+    elisions: &[],
+    reading_tags: &[],
+    shared_codes: &[],
+    kept_pos: &[],
+    glossless_chars: false,
+    scrub_glosses: false,
+};
+
 impl Language {
     /// Headwords may hold several words, joined by single spaces.
     pub fn spaced_headwords(&self) -> bool {
@@ -498,5 +518,17 @@ mod tests {
         assert!(vi.contains("và") && vi.contains("có thể") && !vi.contains("nước"));
         assert!(!ja.iter().chain(&zh).chain(&vi).any(|w| w.starts_with('#')));
         assert!(VIETNAMESE.spaced_headwords() && !CHINESE.spaced_headwords());
+    }
+
+    #[test]
+    fn esperanto_function_words_cover_the_correlative_table() {
+        let eo = ESPERANTO.function_word_set();
+        for w in [
+            "la", "kaj", "ĉu", "kiu", "tiam", "ĉio", "neniel", "ili", "sia", "ke", "jam",
+            "ankoraŭ", "ĉi", "plu",
+        ] {
+            assert!(eo.contains(w), "{w}");
+        }
+        assert!(!eo.contains("bona") && !eo.iter().any(|w| w.starts_with('#')));
     }
 }

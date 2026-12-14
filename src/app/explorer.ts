@@ -45,12 +45,13 @@ const idle = (): boolean => {
 };
 
 /** Dictionaries whose words are legitimately shorter than three letters. */
-const MIN_LABEL: Record<string, number> = {
+export const MIN_LABEL: Record<string, number> = {
   "toki-pona": 2,
   shuowen: 1,
   "wiktionary-ja": 1,
   "wiktionary-zh": 1,
   "wiktionary-vi": 1,
+  "reta-vortaro": 2,
 };
 
 export function mountExplorer(host: Host, data: Dataset): () => void {

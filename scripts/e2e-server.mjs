@@ -12,6 +12,7 @@ const SOURCES = [
   ["wiktionary-ja", "tools/wordgraph/tests/fixtures/wiktionary-ja.jsonl"],
   ["wiktionary-zh", "tools/wordgraph/tests/fixtures/wiktionary-zh.jsonl"],
   ["wiktionary-vi", "tools/wordgraph/tests/fixtures/wiktionary-vi.jsonl"],
+  ["reta-vortaro", "tools/wordgraph/tests/fixtures/revo-mini.tar.gz"],
 ];
 const BIN = "tools/wordgraph/target/release/wordgraph";
 

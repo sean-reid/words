@@ -31,6 +31,7 @@ const LANGUAGES: Language[] = [
   { code: "zh", native: "中文", english: "Chinese", tag: "zh-Hant" },
   { code: "vi", native: "Tiếng Việt", english: "Vietnamese" },
   { code: "tok", native: "Toki Pona", english: "Toki Pona" },
+  { code: "eo", native: "Esperanto", english: "Esperanto" },
 ];
 
 const ENTRIES: Record<string, Entry> = {
@@ -62,6 +63,7 @@ const ENTRIES: Record<string, Entry> = {
     short: "Wiktionary VI",
   },
   "toki-pona": { lang: "tok", name: "lipu Linku", nameLang: "tok" },
+  "reta-vortaro": { lang: "eo", name: "Reta Vortaro", nameLang: "eo" },
   shuowen: {
     lang: "lzh",
     name: "Shuowen Jiezi 說文解字",

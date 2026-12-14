@@ -114,6 +114,23 @@ describe.skipIf(!out)(
       );
       expect(wikt).not.toContain("Princeton");
     });
+
+    it("states GPL-2.0 with a link to the licence and to the source repository", () => {
+      const html = footer({
+        ...meta,
+        id: "reta-vortaro",
+        name: "Reta Vortaro",
+        url: "https://github.com/revuloj/revo-fonto",
+        licence: "GPL-2.0",
+      });
+      expect(html).toContain("Derived from Reta Vortaro by its contributors");
+      expect(html).toContain(
+        'href="https://www.gnu.org/licenses/old-licenses/gpl-2.0.html">GPL-2.0</a>',
+      );
+      expect(html).toContain(
+        'href="https://github.com/revuloj/revo-fonto">Source: revuloj/revo-fonto</a>',
+      );
+    });
   },
 );
 
