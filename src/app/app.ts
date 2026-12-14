@@ -108,6 +108,18 @@ export function startApp(): void {
   };
 
   main.addEventListener("click", (e) => {
+    const more = (e.target as Element).closest<HTMLElement>("[data-expand]");
+    if (more) {
+      const chain = more.closest("section")!.querySelector(".chain")!;
+      const open = more.getAttribute("aria-expanded") !== "true";
+      chain.querySelector<HTMLElement>("[data-rest]")!.hidden = !open;
+      chain.querySelector<HTMLElement>("[data-gap]")!.hidden = open;
+      more.setAttribute("aria-expanded", String(open));
+      more.textContent = open
+        ? "Show fewer"
+        : `Show all ${chain.querySelectorAll("a").length - 1} words`;
+      return;
+    }
     const b = (e.target as Element).closest<HTMLElement>("button[data-set]");
     if (!b) return;
     const key = b.dataset.set!;

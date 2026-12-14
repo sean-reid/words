@@ -54,11 +54,25 @@ export function rings(meta: Meta, functionWords: boolean): string {
     .join("");
 }
 
+const ARROW = " <i>→</i> ";
+const HEAD = 12;
+
+export function chainHtml(dict: string, chain: string[]): string {
+  const items = [...chain, chain[0]!].map((w) => wordLink(dict, w));
+  if (chain.length <= HEAD + 2) return items.join(ARROW);
+  const middle = items.slice(HEAD, -1).join(ARROW);
+  return `${items.slice(0, HEAD).join(ARROW)}<span data-gap>${ARROW}…</span><span data-rest hidden>${ARROW}${middle}</span>${ARROW}${items.at(-1)}`;
+}
+
 function cycles(meta: Meta): string {
   const chain = meta.longest_shortest_cycle;
+  const more =
+    chain.length > HEAD + 2
+      ? `<button type="button" class="show" data-expand aria-expanded="false">Show all ${num(chain.length)} words</button> `
+      : "";
   const loop =
     chain.length > 0
-      ? ` The longest of the shortest loops takes ${chain.length} steps:</p><p class="chain">${[...chain, chain[0]!].map((w) => wordLink(meta.id, w)).join(" <i>→</i> ")}</p><p><button type="button" class="show" data-set="cycle" aria-pressed="false">Show on map</button>`
+      ? ` The longest of the shortest loops takes ${chain.length} steps:</p><p class="chain">${chainHtml(meta.id, chain)}</p><p>${more}<button type="button" class="show" data-set="cycle" aria-pressed="false">Show on map</button>`
       : "";
   return section(
     "Cycles",

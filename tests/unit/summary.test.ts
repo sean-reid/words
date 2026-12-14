@@ -3,7 +3,14 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Meta } from "../../src/app/data";
 import { findSet, SETS } from "../../src/app/sets";
-import { footer, legend, ranks, rings, summary } from "../../src/app/summary";
+import {
+  chainHtml,
+  footer,
+  legend,
+  ranks,
+  rings,
+  summary,
+} from "../../src/app/summary";
 
 const out = process.env.WORDGRAPH_OUT;
 const n = (x: number) => x.toLocaleString("en-US");
@@ -144,5 +151,26 @@ describe("word links in the lists", () => {
     expect(rings(meta, false)).toBe(
       '<li><a href="/d/%2E%2E">..</a>, <a href="/d/a%20b">a b</a></li>',
     );
+  });
+});
+
+describe("chainHtml", () => {
+  const words = Array.from({ length: 40 }, (_, i) => `w${i}`);
+  const links = (html: string) => html.match(/<a /g)?.length ?? 0;
+
+  it("shows a short loop whole, closing on the first word", () => {
+    const html = chainHtml("d", words.slice(0, 5));
+    expect(links(html)).toBe(6);
+    expect(html).not.toContain("data-rest");
+  });
+
+  it("keeps the head and the closing word and hides the rest of a long loop", () => {
+    const html = chainHtml("d", words);
+    expect(links(html)).toBe(41);
+    const rest = html.slice(html.indexOf("<span data-rest hidden>"));
+    expect(rest).toContain("w39");
+    expect(html.indexOf("w11")).toBeLessThan(html.indexOf("data-gap"));
+    expect(html.indexOf("w12")).toBeGreaterThan(html.indexOf("data-rest"));
+    expect(html.endsWith(`>w0</a>`)).toBe(true);
   });
 });

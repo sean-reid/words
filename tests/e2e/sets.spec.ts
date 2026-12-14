@@ -288,3 +288,23 @@ test("a single hidden function word is counted in the singular", async ({
   const notes = page.locator("#set > .note");
   await expect(notes.nth(1)).toHaveText("1 function word hidden");
 });
+
+test("a long loop shows its head and closing word until expanded", async ({
+  page,
+}) => {
+  await ready(page);
+  const chain = page.locator("#summary .chain");
+  const visible = chain.locator("a:visible");
+  await expect(visible).toHaveCount(13);
+  await expect(visible.first()).toHaveText(
+    (await visible.last().textContent())!,
+  );
+  await expect(chain).toContainText("…");
+  const more = page.locator("#summary [data-expand]");
+  await expect(more).toHaveText("Show all 450 words");
+  await more.click();
+  await expect(visible).toHaveCount(451);
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await more.click();
+  await expect(visible).toHaveCount(13);
+});
