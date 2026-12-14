@@ -200,7 +200,8 @@ fn absorb(scan: &mut Scan, line: Line, code: &str, entry_forms: bool, capital_na
 mod tests {
     use super::*;
     use crate::graph::Graph;
-    use crate::language::{ENGLISH, FRENCH};
+    use crate::language::{CZECH, DUTCH, ENGLISH, FRENCH, GREEK, POLISH};
+    use crate::source::SOURCES;
 
     const FIXTURE: &str = include_str!("../../tests/fixtures/wiktionary.jsonl");
 
@@ -323,13 +324,31 @@ mod tests {
         assert_eq!(s.entries.len(), 2);
     }
 
-    // Lines from kaikki.org's extractions of the French, German and Russian Wiktionaries (CC BY-SA 4.0).
+    // Lines from kaikki.org's Wiktionary extractions (CC BY-SA 4.0).
     const FR: &str = include_str!("../../tests/fixtures/wiktionary-fr.jsonl");
     const DE: &str = include_str!("../../tests/fixtures/wiktionary-de.jsonl");
     const RU: &str = include_str!("../../tests/fixtures/wiktionary-ru.jsonl");
 
+    const NL: &str = include_str!("../../tests/fixtures/wiktionary-nl.jsonl");
+    const PL: &str = include_str!("../../tests/fixtures/wiktionary-pl.jsonl");
+    const CS: &str = include_str!("../../tests/fixtures/wiktionary-cs.jsonl");
+    const EL: &str = include_str!("../../tests/fixtures/wiktionary-el.jsonl");
+    const NATIVE: [(&str, &str); 7] = [
+        (FR, "fr"),
+        (DE, "de"),
+        (RU, "ru"),
+        (NL, "nl"),
+        (PL, "pl"),
+        (CS, "cs"),
+        (EL, "el"),
+    ];
+
     fn native(data: &str, code: &str, entry_forms: bool) -> Scan {
-        scan_lines(data.as_bytes(), code, entry_forms, code == "ru").unwrap()
+        let names = SOURCES
+            .iter()
+            .find(|i| i.lang.code == code)
+            .is_some_and(|i| i.lang.capital_names);
+        scan_lines(data.as_bytes(), code, entry_forms, names).unwrap()
     }
 
     fn has_pair(s: &Scan, form: &str, base: &str) -> bool {
@@ -349,7 +368,7 @@ mod tests {
 
     #[test]
     fn redirect_lines_have_no_word_and_are_not_malformed() {
-        for (data, code) in [(FR, "fr"), (DE, "de"), (RU, "ru")] {
+        for (data, code) in NATIVE {
             let s = native(data, code, false);
             assert_eq!(s.malformed, 0);
             let redirects: String = data
@@ -453,5 +472,105 @@ mod tests {
             ..FRENCH
         };
         assert_eq!(edges(&plain), (false, 0));
+    }
+
+    fn linked(lang: &Language, data: &str, from: &str, to: &str, entry_forms: bool) -> bool {
+        let s = scan_lines(data.as_bytes(), lang.code, entry_forms, lang.capital_names).unwrap();
+        let (g, _) = Graph::build(&s.entries, &s.forms, lang);
+        let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+        g.out(id(from)).contains(&(id(to) as u32))
+    }
+
+    fn drops_name_keeps_word(lang: &Language, data: &str, name: &str, word: &str) {
+        let kept = scan_lines(data.as_bytes(), lang.code, false, lang.capital_names).unwrap();
+        assert!(text_of(&kept, name).is_empty(), "{name}");
+        assert!(!text_of(&kept, word).is_empty(), "{word}");
+        let all = scan_lines(data.as_bytes(), lang.code, false, false).unwrap();
+        assert!(!text_of(&all, name).is_empty(), "{name}");
+    }
+
+    #[test]
+    fn the_new_editions_keep_only_their_own_language() {
+        for (data, code) in [(NL, "nl"), (PL, "pl"), (CS, "cs"), (EL, "el")] {
+            assert!(!native(data, code, false).entries.is_empty());
+            let other = native(data, "en", true);
+            assert!(other.entries.is_empty() && other.forms.is_empty(), "{code}");
+            assert_eq!(other.malformed, 0);
+        }
+    }
+
+    #[test]
+    fn dutch_plurals_link_through_form_of_entries_and_the_forms_list() {
+        let s = native(NL, "nl", false);
+        assert!(has_pair(&s, "computersystemen", "computersysteem"));
+        assert!(linked(
+            &DUTCH,
+            NL,
+            "computersysteem",
+            "systeembeheer",
+            false
+        ));
+        assert!(linked(&DUTCH, NL, "computersysteem", "systeembeheer", true));
+        assert!(!has_pair(
+            &native(NL, "nl", false),
+            "computersysteempje",
+            "computersysteem"
+        ));
+        assert!(has_pair(
+            &native(NL, "nl", true),
+            "computersysteempje",
+            "computersysteem"
+        ));
+        drops_name_keeps_word(&DUTCH, NL, "Bangkokker", "systeembeheer");
+    }
+
+    #[test]
+    fn polish_inflections_come_from_the_forms_list() {
+        assert!(!linked(&POLISH, PL, "wprowadzanie", "wlewnik", false));
+        assert!(linked(&POLISH, PL, "wprowadzanie", "wlewnik", true));
+        drops_name_keeps_word(&POLISH, PL, "Ardenka", "wlewnik");
+        assert!(text_of(&native(PL, "pl", false), "Warszawa").is_empty());
+    }
+
+    #[test]
+    fn czech_inflections_come_from_the_forms_list() {
+        assert!(!linked(&CZECH, CS, "obilnina", "zrní", false));
+        assert!(linked(&CZECH, CS, "obilnina", "zrní", true));
+        drops_name_keeps_word(&CZECH, CS, "Hannover", "zrní");
+        assert!(has_pair(&native(CS, "cs", false), "zrní", "zrnit"));
+    }
+
+    #[test]
+    fn czech_names_keep_their_spelling_when_kept() {
+        let kept = Language {
+            capital_names: false,
+            ..CZECH
+        };
+        let s = scan_lines(CS.as_bytes(), "cs", false, false).unwrap();
+        let (g, _) = Graph::build(&s.entries, &[], &kept);
+        assert!(g.words.iter().any(|w| w == "Hannover"));
+        assert!(!g.words.iter().any(|w| w == "hannover"));
+    }
+
+    #[test]
+    fn greek_plurals_link_through_form_of_entries_and_the_forms_list() {
+        assert!(has_pair(&native(EL, "el", false), "ζώα", "ζώο"));
+        assert!(linked(&GREEK, EL, "ζώο", "ζωολογία", false));
+        assert!(linked(&GREEK, EL, "ζώο", "ζωολογία", true));
+        drops_name_keeps_word(&GREEK, EL, "Μπαλί", "ζωολογία");
+    }
+
+    #[test]
+    fn greek_capitalised_and_final_sigma_tokens_link_to_the_lowercase_headword() {
+        let entry = |w: &str, text: &str| Entry::new(vec![w.to_string()], text.to_string());
+        let entries = [
+            entry("λόγος", "Ζώο ΛΌΓΟΣ."),
+            entry("ζώο", "έμβιο ον"),
+            entry("ον", "ζώο"),
+        ];
+        let (g, _) = Graph::build(&entries, &[], &GREEK);
+        let id = |w: &str| g.words.iter().position(|x| x == w).unwrap();
+        assert!(g.out(id("ζώο")).contains(&(id("λόγος") as u32)));
+        assert!(g.self_loop[id("λόγος")]);
     }
 }

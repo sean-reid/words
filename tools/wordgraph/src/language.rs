@@ -106,6 +106,50 @@ pub const RUSSIAN: Language = Language {
     elisions: &[],
 };
 
+pub const DUTCH: Language = Language {
+    code: "nl",
+    tokenizer: Tokenizer::Words,
+    cased: true,
+    keep_case: true,
+    capital_names: true,
+    tables: &[],
+    function_words: include_str!("../data/dutch/function-words.txt"),
+    elisions: &[],
+};
+
+pub const POLISH: Language = Language {
+    code: "pl",
+    tokenizer: Tokenizer::Words,
+    cased: true,
+    keep_case: true,
+    capital_names: true,
+    tables: &[],
+    function_words: include_str!("../data/polish/function-words.txt"),
+    elisions: &[],
+};
+
+pub const CZECH: Language = Language {
+    code: "cs",
+    tokenizer: Tokenizer::Words,
+    cased: true,
+    keep_case: true,
+    capital_names: true,
+    tables: &[],
+    function_words: include_str!("../data/czech/function-words.txt"),
+    elisions: &[],
+};
+
+pub const GREEK: Language = Language {
+    code: "el",
+    tokenizer: Tokenizer::Words,
+    cased: true,
+    keep_case: true,
+    capital_names: true,
+    tables: &[],
+    function_words: include_str!("../data/greek/function-words.txt"),
+    elisions: &[],
+};
+
 impl Language {
     pub fn has(&self, table: Table) -> bool {
         self.tables.contains(&table)
@@ -159,6 +203,15 @@ mod tests {
         assert!(de.contains("der") && de.contains("mit") && !de.contains("haus"));
         let ru = RUSSIAN.function_word_set();
         assert!(ru.contains("для") && ru.contains("что") && !ru.contains("дом"));
-        assert!(!fr.iter().chain(&de).chain(&ru).any(|w| w.starts_with('#')));
+        let nl = DUTCH.function_word_set();
+        assert!(nl.contains("het") && nl.contains("tussen") && !nl.contains("huis"));
+        let pl = POLISH.function_word_set();
+        assert!(pl.contains("przez") && pl.contains("który") && !pl.contains("dom"));
+        let cs = CZECH.function_word_set();
+        assert!(cs.contains("pro") && cs.contains("který") && !cs.contains("dům"));
+        let el = GREEK.function_word_set();
+        assert!(el.contains("για") && el.contains("αυτός") && !el.contains("σπίτι"));
+        let all = [&fr, &de, &ru, &nl, &pl, &cs, &el];
+        assert!(all.iter().all(|s| !s.iter().any(|w| w.starts_with('#'))));
     }
 }

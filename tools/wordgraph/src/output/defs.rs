@@ -77,7 +77,9 @@ mod tests {
     use super::*;
     use crate::definitions::{DefSense, Link};
     use crate::graph::Graph;
-    use crate::language::{ENGLISH, FRENCH, GERMAN, Language, RUSSIAN, SHUOWEN, TOKI_PONA};
+    use crate::language::{
+        CZECH, DUTCH, ENGLISH, FRENCH, GERMAN, GREEK, Language, POLISH, RUSSIAN, SHUOWEN, TOKI_PONA,
+    };
     use crate::source::{Entry, Forms};
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
@@ -274,6 +276,18 @@ mod tests {
         ] {
             let (e, f) = wiktionary(name, &lang, true);
             assert_links_are_the_edges(&e, &f, &lang, false);
+        }
+        for (name, lang) in [
+            ("wiktionary-nl.jsonl", DUTCH),
+            ("wiktionary-pl.jsonl", POLISH),
+            ("wiktionary-cs.jsonl", CZECH),
+            ("wiktionary-el.jsonl", GREEK),
+        ] {
+            let (e, f) = wiktionary(name, &lang, true);
+            assert!(
+                assert_links_are_the_edges(&e, &f, &lang, false) > 0,
+                "{name}"
+            );
         }
         let toki = crate::source::toki_pona::parse(&fixture("toki-pona.toml")).unwrap();
         assert!(assert_links_are_the_edges(&toki, &none, &TOKI_PONA, false) > 0);

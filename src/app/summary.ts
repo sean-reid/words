@@ -107,6 +107,10 @@ const SOURCE_NAMES: Record<string, string> = {
   "wiktionary-fr": "French Wiktionary",
   "wiktionary-de": "German Wiktionary",
   "wiktionary-ru": "Russian Wiktionary",
+  "wiktionary-nl": "WikiWoordenboek (Dutch Wiktionary)",
+  "wiktionary-pl": "Wikisłownik (Polish Wiktionary)",
+  "wiktionary-cs": "Wikislovník (Czech Wiktionary)",
+  "wiktionary-el": "Βικιλεξικό (Greek Wiktionary)",
   "toki-pona": "lipu Linku",
   shuowen: "shuowenjiezi/shuowen",
 };
