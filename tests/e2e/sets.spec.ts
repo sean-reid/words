@@ -38,7 +38,7 @@ test("a bracket filters to the kernel or the grounding set", async ({
   await expect(page.locator("#set .note").first()).toContainText(
     "includes the core",
   );
-  await page.getByLabel("Include function words").check();
+  await page.locator("#function-words").check();
   await expect(page.locator("#set h2")).toHaveText("Kernel, 612 words");
   await bar(page, "grounding").click();
   await expect(page).toHaveURL(/\?set=grounding$/);
