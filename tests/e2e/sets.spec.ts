@@ -331,3 +331,18 @@ test("the bar fades only the segments outside the selection", async ({
   await page.reload();
   await expect.poll(() => opacities(page)).toEqual([1, 0.35, 0.35, 0.35, 0.35]);
 });
+
+test("pressing Show on map leaves the map in view", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await ready(page, WEBSTER);
+  const button = show(page, "islands");
+  await button.scrollIntoViewIfNeeded();
+  const before = (await button.boundingBox())!.y;
+  await button.click();
+  await expect(page.locator("#set h2")).toBeVisible();
+  const box = (await page.locator("#map").boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(900);
+  expect(Math.abs((await button.boundingBox())!.y - before)).toBeLessThan(2);
+  await page.screenshot({ path: info.outputPath("islands-viewport.png") });
+});
