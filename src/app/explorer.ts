@@ -113,6 +113,11 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
   const finder = attachPath(host.path, {
     data: ui,
     onPath: (ids) => map?.showPath(ids),
+    functionWords: {
+      get: () => host.settings.get().functionWords,
+      set: (functionWords) => host.settings.set({ functionWords }),
+      subscribe: (fn) => host.settings.subscribe((s) => fn(s.functionWords)),
+    },
   });
   onExit(() => {
     finder.destroy();

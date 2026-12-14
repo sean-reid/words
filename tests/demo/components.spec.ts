@@ -85,7 +85,7 @@ test("search, word view, list links and the path finder", async ({
   await from.press("Enter");
   await expect(result).toHaveText("No path from gloom to light.");
 
-  await page.getByLabel("Skip function words").check();
+  await expect(page.getByLabel("Include function words")).not.toBeChecked();
   await from.fill("of");
   await from.press("Enter");
   await to.fill("gloom");
