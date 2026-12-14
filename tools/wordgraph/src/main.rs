@@ -30,6 +30,7 @@ fn main() -> anyhow::Result<()> {
     let mut structure: Option<Vec<Vec<(u8, output::Named)>>> = None;
     let (entries, forms) = match info.id {
         "webster-1913" => (source::webster::parse(input)?, Vec::new()),
+        "johnson-1755" => (source::johnson::parse(input)?, Vec::new()),
         "wordnet" => (source::wordnet::parse(input)?, Vec::new()),
         "wiktionary-en" => source::wiktionary::parse(input, info.lang, false)?,
         "wiktionary-fr" | "wiktionary-de" | "wiktionary-ru" | "wiktionary-nl" | "wiktionary-pl"

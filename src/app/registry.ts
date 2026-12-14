@@ -36,6 +36,11 @@ const LANGUAGES: Language[] = [
 
 const ENTRIES: Record<string, Entry> = {
   "webster-1913": { lang: "en", name: "Webster's 1913", nameLang: "en" },
+  "johnson-1755": {
+    lang: "en",
+    name: "Johnson's Dictionary 1755",
+    nameLang: "en",
+  },
   wordnet: { lang: "en", name: "WordNet", nameLang: "en" },
   "wiktionary-en": { lang: "en", name: "Wiktionary", nameLang: "en" },
   "wiktionary-fr": { lang: "fr", name: "Wiktionnaire", nameLang: "fr" },

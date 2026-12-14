@@ -120,6 +120,11 @@ jobs:
             sha256: a6f631bc74c7e8bf933e82b3959de948d9bc805e5d79401b7df1231c1b9301c2
             cached: true
             min_nodes: 24000
+          - id: johnson-1755
+            url: https://leme.library.utoronto.ca/plainText/lexicon1345.txt
+            sha256: ae6e9f3aed73f0cecc92910e86de7efa75bdee5d15aed0015acbbb89aee8cc4c
+            cached: true
+            min_nodes: 28000
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -221,7 +226,7 @@ jobs:
         run: |
           set -euo pipefail
           version="${{ needs.plan.outputs.version }}"
-          for id in webster-1913 wordnet wiktionary-en wiktionary-fr wiktionary-de wiktionary-ru wiktionary-nl wiktionary-pl wiktionary-cs wiktionary-el wiktionary-simple wiktionary-pt wiktionary-es wiktionary-it wiktionary-ja wiktionary-zh wiktionary-vi toki-pona shuowen reta-vortaro; do
+          for id in webster-1913 wordnet wiktionary-en wiktionary-fr wiktionary-de wiktionary-ru wiktionary-nl wiktionary-pl wiktionary-cs wiktionary-el wiktionary-simple wiktionary-pt wiktionary-es wiktionary-it wiktionary-ja wiktionary-zh wiktionary-vi toki-pona shuowen reta-vortaro johnson-1755; do
             curl -fsS --retry 5 --retry-all-errors --retry-delay 5 "https://words.seanre.id/data/$version/$id/meta.json" |
               cmp - "$RUNNER_TEMP/meta/$id/meta.json"
           done
@@ -229,7 +234,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || '860e267e26cbf52bdca301d114b3c203' }}
-        run: node scripts/publish-data.mjs latest "${{ needs.plan.outputs.version }}" "$RUNNER_TEMP/meta" webster-1913 wordnet wiktionary-en wiktionary-fr wiktionary-de wiktionary-ru wiktionary-nl wiktionary-pl wiktionary-cs wiktionary-el wiktionary-simple wiktionary-pt wiktionary-es wiktionary-it wiktionary-ja wiktionary-zh wiktionary-vi toki-pona shuowen reta-vortaro
+        run: node scripts/publish-data.mjs latest "${{ needs.plan.outputs.version }}" "$RUNNER_TEMP/meta" webster-1913 wordnet wiktionary-en wiktionary-fr wiktionary-de wiktionary-ru wiktionary-nl wiktionary-pl wiktionary-cs wiktionary-el wiktionary-simple wiktionary-pt wiktionary-es wiktionary-it wiktionary-ja wiktionary-zh wiktionary-vi toki-pona shuowen reta-vortaro johnson-1755
       - name: check latest.json
         shell: bash
         run: |

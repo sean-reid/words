@@ -4,6 +4,7 @@ use crate::language::{
 };
 use std::ops::Range;
 
+pub mod johnson;
 pub mod revo;
 pub mod shuowen;
 mod tarball;
@@ -76,6 +77,13 @@ pub const SOURCES: &[Info] = &[
         name: "Webster's Revised Unabridged Dictionary (1913)",
         url: "https://www.gutenberg.org/ebooks/29765",
         licence: "Public domain",
+    },
+    Info {
+        lang: &ENGLISH,
+        id: "johnson-1755",
+        name: "Johnson's A Dictionary of the English Language (1755)",
+        url: "https://leme.library.utoronto.ca/lexicons/1345/",
+        licence: "CC BY 4.0",
     },
     Info {
         lang: &ENGLISH,

@@ -267,6 +267,8 @@ mod tests {
         let none = Vec::new();
         let webster = crate::source::webster::parse(&fixture("webster-mini.txt")).unwrap();
         assert!(assert_links_are_the_edges(&webster, &none, &ENGLISH, true) > 0);
+        let johnson = crate::source::johnson::parse(&fixture("johnson-mini.txt")).unwrap();
+        assert!(assert_links_are_the_edges(&johnson, &none, &ENGLISH, false) > 0);
         let wordnet = crate::source::wordnet::parse(&fixture("wordnet")).unwrap();
         assert!(assert_links_are_the_edges(&wordnet, &none, &ENGLISH, false) > 0);
         let (e, f) = wiktionary("wiktionary.jsonl", &ENGLISH, false);
