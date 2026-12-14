@@ -137,9 +137,17 @@ test("the legend counts match the dictionary", async ({ page }, info) => {
   });
 });
 
+// The map's box, cut off where the legend starts so the legend's own red marks stay out.
+async function mapArea(page: Page) {
+  const map = (await page.locator("#map").boundingBox())!;
+  const legend = (await page.locator("#legend").boundingBox())!;
+  const bottom = Math.min(map.y + map.height, legend.y);
+  return { top: map.y, bottom, left: map.x, right: map.x + map.width };
+}
+
 // Accent (#b3301b) pixels in the map, which sits above the legend.
 const accent = async (page: Page) => {
-  const map = (await page.locator("#map").boundingBox())!;
+  const area = await mapArea(page);
   return scan(
     page,
     (d, w, h, a) => {
@@ -152,7 +160,7 @@ const accent = async (page: Page) => {
       }
       return n;
     },
-    { top: map.y, bottom: map.y + map.height },
+    { top: area.top, bottom: area.bottom },
   );
 };
 
@@ -356,7 +364,7 @@ test("pressing Show on map leaves the map in view", async ({ page }, info) => {
 // Dark and accent pixels inside the map, which stays in view above the legend.
 const mapPixels = async (page: Page) => {
   await page.locator("#map").scrollIntoViewIfNeeded();
-  const map = (await page.locator("#map").boundingBox())!;
+  const area = await mapArea(page);
   return scan(
     page,
     (d, w, h, a) => {
@@ -371,12 +379,7 @@ const mapPixels = async (page: Page) => {
       }
       return { dark, red };
     },
-    {
-      top: map.y,
-      bottom: map.y + map.height,
-      left: map.x,
-      right: map.x + map.width,
-    },
+    area,
   );
 };
 
