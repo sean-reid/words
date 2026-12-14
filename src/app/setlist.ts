@@ -130,7 +130,9 @@ export function mountSetList(
     );
     const notes = [
       set.note ?? "",
-      got.hidden > 0 ? `${fmt(got.hidden)} function words hidden` : "",
+      got.hidden > 0
+        ? `${fmt(got.hidden)} function ${got.hidden === 1 ? "word" : "words"} hidden`
+        : "",
     ].filter(Boolean);
     return flat(`${set.name}, ${count(got.ids.length)}`, notes, got.ids);
   }

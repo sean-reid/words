@@ -280,3 +280,11 @@ test("a path found while the loop is shown outlives it", async ({ page }) => {
   await page.locator("#map").scrollIntoViewIfNeeded();
   await expect.poll(() => accent(page)).toBeGreaterThan(10);
 });
+
+test("a single hidden function word is counted in the singular", async ({
+  page,
+}) => {
+  await ready(page, `${WEBSTER}?set=kernel`);
+  const notes = page.locator("#set > .note");
+  await expect(notes.nth(1)).toHaveText("1 function word hidden");
+});
