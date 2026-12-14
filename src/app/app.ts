@@ -60,6 +60,7 @@ export function startApp(): void {
     unsubscribe = undefined;
     stopExplorer?.();
     stopExplorer = undefined;
+    delete document.documentElement.dataset.dict;
     lockSearch("Open a dictionary to search");
     return ++page;
   }
@@ -189,6 +190,7 @@ export function startApp(): void {
         return;
       }
       shown = d.id;
+      document.documentElement.dataset.dict = d.id;
       shownShort = shortName(d);
       main.innerHTML = dictPage(d);
       title(...heading, shownShort);

@@ -20,6 +20,7 @@ import { attachInput } from "./input";
 import { NEIGHBOURHOOD_CAP, neighbourhood, rankOf } from "./neighbourhood";
 import { type Palette, type Renderer, type Rgb, createRenderer } from "./gl";
 import { Collider, labelBudget } from "./labels";
+import { requestRareHan } from "./rare-han";
 
 export interface MapData {
   n: number;
@@ -39,6 +40,8 @@ export interface MapOptions {
   hideFunctionWords?: boolean;
   /** Words shorter than this many letters get no label. Default 3. */
   minLabel?: number;
+  /** Asks for the Words Han face when a label needs it. */
+  rareHan?: boolean;
 }
 export interface MapView {
   select(id: number | null): void;
@@ -232,6 +235,7 @@ export function createMap(
     const budget = labelBudget(width, height, view.z, n);
     const label = (id: number, font: string, fill: string, lift: number) => {
       const text = wordOf(id);
+      if (options.rareHan) requestRareHan(text);
       ctx.font = HAN.test(text) ? font.replace("italic ", "") : font;
       const w = ctx.measureText(text).width;
       const x0 = sx(id, k);
