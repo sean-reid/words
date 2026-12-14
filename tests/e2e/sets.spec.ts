@@ -234,3 +234,17 @@ test("islands list each group and one island can be chosen", async ({
   await ready(page, `${WEBSTER}?set=island`);
   await expect(page.locator("#set")).toBeHidden();
 });
+
+for (const word of ["zzzz", "sun"]) {
+  test(`an island view for ${word} is dropped when it names no island`, async ({
+    page,
+  }) => {
+    await ready(page, `${WEBSTER}?set=island&w=${word}`);
+    await expect(page).toHaveURL(/\/webster-1913$/);
+    await expect(page.locator("#set")).toBeHidden();
+    await expect(show(page, "islands")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+}

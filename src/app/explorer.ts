@@ -25,6 +25,7 @@ export interface Host {
   settings: Store<{ functionWords: boolean }>;
   set: HTMLElement;
   activeSet: Store<Selection | null>;
+  clearSet(): void;
 }
 
 function mapData({ words, graph, metrics, layout }: Dataset): MapData {
@@ -156,7 +157,7 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
       return marks;
     }
     const id = findWord(data.words, word);
-    if (id < 0) return null;
+    if (id < 0 || c.label[id] === 0) return null;
     for (let i = 0; i < marks.length; i++)
       marks[i] = c.label[i] === c.label[id] ? 1 : 0;
     return marks;
@@ -170,6 +171,10 @@ function mount(host: Host, data: Dataset, onExit: (f: () => void) => void) {
       view === "islands" || view === "island"
         ? marksFor(`${view}\n${sel!.word ?? ""}`)
         : null;
+    if (view === "island" && !marks) {
+      host.clearSet();
+      return;
+    }
     const special = view === "cycle" || view === "islands" || view === "island";
     map?.setOptions({
       highlight: marks

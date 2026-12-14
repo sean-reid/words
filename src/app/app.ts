@@ -187,6 +187,7 @@ export function startApp(): void {
           settings,
           set: $("set")!,
           activeSet,
+          clearSet: () => router.navigate(location.pathname, true),
         },
         data,
       );

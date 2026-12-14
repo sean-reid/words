@@ -94,14 +94,11 @@ export function mountSetList(
     const c = componentsOf(data.graph);
     const g = groupBy(c, data.layout.order);
     const k = c.label[id]!;
+    if (k === 0) return null;
     const ids = g.ids.subarray(g.off[k]!, g.off[k + 1]!);
     return flat(
-      `${k === 0 ? "Main group" : "Island"}, ${count(ids.length)}`,
-      [
-        k === 0
-          ? "This word is in the largest connected group."
-          : "Linked to nothing outside this group.",
-      ],
+      `Island, ${count(ids.length)}`,
+      ["Linked to nothing outside this group."],
       ids,
     );
   }
