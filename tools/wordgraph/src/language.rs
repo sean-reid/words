@@ -10,7 +10,14 @@ use std::collections::HashSet;
 /// own (form, base) pairs, and an empty list means identity; `function_words` is a file of one word per
 /// line (blank lines and lines starting with `#` are skipped) naming the words flagged as grammatical;
 /// `elisions` lists prefixes the Words tokenizer drops when a word is elided into the next one, so
-/// `l'homme` reads as `homme` (matched before an apostrophe, straight or curly, in any case).
+/// `l'homme` reads as `homme` (matched before an apostrophe, straight or curly, in any case);
+/// `reading_tags` lists the tags of a headword's `forms` entries that give its pronunciation, which
+/// are not read as variants of the headword; `shared_codes` lists other `lang_code`s whose entries
+/// belong to the edition's language too; `kept_pos` lists parts of speech the parser otherwise skips;
+/// `glossless_chars` keeps a single-character headword whose entry has no gloss, or is a bare
+/// character entry (its gloss is not read), as a node with no definition, but only when some other
+/// gloss uses the character; `scrub_glosses` cleans what the extraction leaves in glosses: magic
+/// words, page markup, and the stub that sends a variant character to its headword.
 /// A new language is a `Language` constant, a data file of function words, and an `Info` entry.
 pub struct Language {
     pub code: &'static str,
@@ -23,6 +30,11 @@ pub struct Language {
     pub tables: &'static [Table],
     pub function_words: &'static str,
     pub elisions: &'static [&'static str],
+    pub reading_tags: &'static [&'static str],
+    pub shared_codes: &'static [&'static str],
+    pub kept_pos: &'static [&'static str],
+    pub glossless_chars: bool,
+    pub scrub_glosses: bool,
 }
 
 pub enum Tokenizer {
@@ -32,6 +44,28 @@ pub enum Tokenizer {
     Words,
     /// One token per alphabetic character, for ideographic scripts.
     Chars,
+    /// Longest match against the dictionary's own headwords, for text written without spaces
+    /// or with headwords of several words; a unit that starts no headword is a token of its own.
+    Segment(Unit),
+}
+
+/// What a segmented headword is made of.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Unit {
+    /// A character; a run of letters outside Han and kana counts as one.
+    Char,
+    /// A whitespace-separated word, the syllable of a language that spaces its syllables.
+    Syllable,
+}
+
+impl Unit {
+    /// The text between two units of one headword.
+    pub fn joiner(self) -> &'static str {
+        match self {
+            Unit::Char => "",
+            Unit::Syllable => " ",
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -53,6 +87,11 @@ pub const ENGLISH: Language = Language {
     tables: &[Table::WordnetExceptions, Table::EnglishRules],
     function_words: include_str!("../data/english/function-words.txt"),
     elisions: &[],
+    reading_tags: &[],
+    shared_codes: &[],
+    kept_pos: &[],
+    glossless_chars: false,
+    scrub_glosses: false,
 };
 
 pub const SIMPLE_ENGLISH: Language = Language {
@@ -81,6 +120,11 @@ pub const TOKI_PONA: Language = Language {
     tables: &[],
     function_words: include_str!("../data/toki-pona/function-words.txt"),
     elisions: &[],
+    reading_tags: &[],
+    shared_codes: &[],
+    kept_pos: &[],
+    glossless_chars: false,
+    scrub_glosses: false,
 };
 
 pub const SHUOWEN: Language = Language {
@@ -94,6 +138,11 @@ pub const SHUOWEN: Language = Language {
     tables: &[],
     function_words: include_str!("../data/shuowen/function-words.txt"),
     elisions: &[],
+    reading_tags: &[],
+    shared_codes: &[],
+    kept_pos: &[],
+    glossless_chars: false,
+    scrub_glosses: false,
 };
 
 pub const FRENCH: Language = Language {
@@ -109,6 +158,11 @@ pub const FRENCH: Language = Language {
     elisions: &[
         "l", "d", "qu", "j", "n", "s", "c", "m", "t", "jusqu", "lorsqu", "puisqu",
     ],
+    reading_tags: &[],
+    shared_codes: &[],
+    kept_pos: &[],
+    glossless_chars: false,
+    scrub_glosses: false,
 };
 
 pub const GERMAN: Language = Language {
@@ -122,6 +176,11 @@ pub const GERMAN: Language = Language {
     tables: &[],
     function_words: include_str!("../data/german/function-words.txt"),
     elisions: &[],
+    reading_tags: &[],
+    shared_codes: &[],
+    kept_pos: &[],
+    glossless_chars: false,
+    scrub_glosses: false,
 };
 
 pub const RUSSIAN: Language = Language {
@@ -135,6 +194,65 @@ pub const RUSSIAN: Language = Language {
     tables: &[],
     function_words: include_str!("../data/russian/function-words.txt"),
     elisions: &[],
+    reading_tags: &[],
+    shared_codes: &[],
+    kept_pos: &[],
+    glossless_chars: false,
+    scrub_glosses: false,
+};
+
+pub const JAPANESE: Language = Language {
+    code: "ja",
+    tokenizer: Tokenizer::Segment(Unit::Char),
+    cased: false,
+    keep_case: false,
+    capital_names: false,
+    form_categories: &[],
+    placeholders: &[],
+    tables: &[],
+    function_words: include_str!("../data/japanese/function-words.txt"),
+    elisions: &[],
+    reading_tags: &["transliteration"],
+    shared_codes: &["mul"],
+    kept_pos: &["name", "phrase", "proverb", "character"],
+    glossless_chars: false,
+    scrub_glosses: false,
+};
+
+pub const CHINESE: Language = Language {
+    code: "zh",
+    tokenizer: Tokenizer::Segment(Unit::Char),
+    cased: false,
+    keep_case: false,
+    capital_names: false,
+    form_categories: &[],
+    placeholders: &[],
+    tables: &[],
+    function_words: include_str!("../data/chinese/function-words.txt"),
+    elisions: &[],
+    reading_tags: &[],
+    shared_codes: &["mul"],
+    kept_pos: &["name", "phrase", "proverb"],
+    glossless_chars: true,
+    scrub_glosses: true,
+};
+
+pub const VIETNAMESE: Language = Language {
+    code: "vi",
+    tokenizer: Tokenizer::Segment(Unit::Syllable),
+    cased: true,
+    keep_case: true,
+    capital_names: false,
+    form_categories: &[],
+    placeholders: &[],
+    tables: &[],
+    function_words: include_str!("../data/vietnamese/function-words.txt"),
+    elisions: &[],
+    reading_tags: &[],
+    shared_codes: &[],
+    kept_pos: &[],
+    glossless_chars: false,
+    scrub_glosses: false,
 };
 
 pub const DUTCH: Language = Language {
@@ -148,6 +266,11 @@ pub const DUTCH: Language = Language {
     tables: &[],
     function_words: include_str!("../data/dutch/function-words.txt"),
     elisions: &[],
+    reading_tags: &[],
+    shared_codes: &[],
+    kept_pos: &[],
+    glossless_chars: false,
+    scrub_glosses: false,
 };
 
 pub const POLISH: Language = Language {
@@ -161,6 +284,11 @@ pub const POLISH: Language = Language {
     tables: &[],
     function_words: include_str!("../data/polish/function-words.txt"),
     elisions: &[],
+    reading_tags: &[],
+    shared_codes: &[],
+    kept_pos: &[],
+    glossless_chars: false,
+    scrub_glosses: false,
 };
 
 pub const CZECH: Language = Language {
@@ -174,6 +302,11 @@ pub const CZECH: Language = Language {
     tables: &[],
     function_words: include_str!("../data/czech/function-words.txt"),
     elisions: &[],
+    reading_tags: &[],
+    shared_codes: &[],
+    kept_pos: &[],
+    glossless_chars: false,
+    scrub_glosses: false,
 };
 
 pub const GREEK: Language = Language {
@@ -187,6 +320,11 @@ pub const GREEK: Language = Language {
     tables: &[],
     function_words: include_str!("../data/greek/function-words.txt"),
     elisions: &[],
+    reading_tags: &[],
+    shared_codes: &[],
+    kept_pos: &[],
+    glossless_chars: false,
+    scrub_glosses: false,
 };
 
 pub const PORTUGUESE: Language = Language {
@@ -200,6 +338,11 @@ pub const PORTUGUESE: Language = Language {
     tables: &[],
     function_words: include_str!("../data/portuguese/function-words.txt"),
     elisions: &["d"],
+    reading_tags: &[],
+    shared_codes: &[],
+    kept_pos: &[],
+    glossless_chars: false,
+    scrub_glosses: false,
 };
 
 pub const SPANISH: Language = Language {
@@ -213,6 +356,11 @@ pub const SPANISH: Language = Language {
     tables: &[],
     function_words: include_str!("../data/spanish/function-words.txt"),
     elisions: &[],
+    reading_tags: &[],
+    shared_codes: &[],
+    kept_pos: &[],
+    glossless_chars: false,
+    scrub_glosses: false,
 };
 
 pub const ITALIAN: Language = Language {
@@ -230,9 +378,19 @@ pub const ITALIAN: Language = Language {
         "quest", "quell", "dov", "anch", "tutt", "senz", "nient", "qualcos", "sant", "quant",
         "cos",
     ],
+    reading_tags: &[],
+    shared_codes: &[],
+    kept_pos: &[],
+    glossless_chars: false,
+    scrub_glosses: false,
 };
 
 impl Language {
+    /// Headwords may hold several words, joined by single spaces.
+    pub fn spaced_headwords(&self) -> bool {
+        matches!(self.tokenizer, Tokenizer::Segment(Unit::Syllable))
+    }
+
     pub fn has(&self, table: Table) -> bool {
         self.tables.contains(&table)
     }
@@ -328,5 +486,17 @@ mod tests {
             SIMPLE_ENGLISH.has(Table::EnglishRules) && SIMPLE_ENGLISH.has(Table::WordnetExceptions)
         );
         assert!(matches!(SIMPLE_ENGLISH.tokenizer, Tokenizer::English));
+    }
+
+    #[test]
+    fn segmented_languages_list_particles_and_multi_word_function_words() {
+        let ja = JAPANESE.function_word_set();
+        assert!(ja.contains("の") && ja.contains("において") && !ja.contains("青"));
+        let zh = CHINESE.function_word_set();
+        assert!(zh.contains("的") && zh.contains("作為") && !zh.contains("電腦"));
+        let vi = VIETNAMESE.function_word_set();
+        assert!(vi.contains("và") && vi.contains("có thể") && !vi.contains("nước"));
+        assert!(!ja.iter().chain(&zh).chain(&vi).any(|w| w.starts_with('#')));
+        assert!(VIETNAMESE.spaced_headwords() && !CHINESE.spaced_headwords());
     }
 }

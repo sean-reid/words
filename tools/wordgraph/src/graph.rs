@@ -118,11 +118,12 @@ impl Graph {
         forms: &[(String, String)],
         lang: &Language,
     ) -> (Graph, BuildReport, Definitions) {
+        let spaced = lang.spaced_headwords();
         let lowercase: HashSet<&str> = entries
             .iter()
             .flat_map(|e| &e.headwords)
             .map(String::as_str)
-            .filter(|h| is_headword(h) && !h.chars().any(char::is_uppercase))
+            .filter(|h| is_headword(h, spaced) && !h.chars().any(char::is_uppercase))
             .collect();
         let mut index: HashMap<String, u32> = HashMap::new();
         let mut words: Vec<String> = Vec::new();
@@ -135,7 +136,7 @@ impl Graph {
             let usable: Vec<String> = e
                 .headwords
                 .iter()
-                .filter(|h| is_headword(h))
+                .filter(|h| is_headword(h, spaced))
                 .map(|h| fold_case(h, &lowercase, lang.cased && !lang.keep_case))
                 .collect();
             skipped += e.headwords.len() - usable.len();
@@ -237,8 +238,14 @@ impl Graph {
     }
 }
 
-fn is_headword(h: &str) -> bool {
-    h.chars().all(char::is_alphabetic)
+/// Letters only, or with `spaced`, letters in words joined by single spaces.
+fn is_headword(h: &str, spaced: bool) -> bool {
+    if spaced {
+        h.split(' ')
+            .all(|w| !w.is_empty() && w.chars().all(char::is_alphabetic))
+    } else {
+        h.chars().all(char::is_alphabetic)
+    }
 }
 
 /// A capitalised headword is lowercased (when `fold` is set) unless a lowercase entry for the same word exists.
@@ -494,5 +501,35 @@ mod tests {
         assert_eq!(s.out(2), [0]);
         assert_eq!(s.inn(0), [2]);
         assert_eq!(s.self_loop, [true, false, false]);
+    }
+
+    #[test]
+    fn a_form_whose_base_is_not_a_node_does_not_shadow_a_shorter_split() {
+        use crate::language::JAPANESE;
+        let entries = [
+            entry(&["日"], "ひ。"),
+            entry(&["本語"], "ことば。"),
+            entry(&["例"], "日本語の例。昔日の例。"),
+        ];
+        let id = |g: &Graph, w: &str| g.words.iter().position(|x| x == w).unwrap();
+        let orphan = [("日本".to_string(), "存在しない".to_string())];
+        let (g, _) = Graph::build(&entries, &orphan, &JAPANESE);
+        assert!(g.out(id(&g, "日")).contains(&(id(&g, "例") as u32)));
+        assert!(g.out(id(&g, "本語")).contains(&(id(&g, "例") as u32)));
+        let real = [
+            ("日本".to_string(), "日".to_string()),
+            ("昔日".to_string(), "日".to_string()),
+        ];
+        let (g, _, defs) = Graph::build_with_definitions(&entries, &real, &JAPANESE);
+        let spans: Vec<&str> = defs[id(&g, "例")]
+            .iter()
+            .flat_map(|s| {
+                s.links
+                    .iter()
+                    .map(|l| &s.text[l.start as usize..(l.start + l.len) as usize])
+            })
+            .collect();
+        assert!(spans.contains(&"昔日") && spans.contains(&"日本"));
+        assert!(!spans.contains(&"本語"));
     }
 }

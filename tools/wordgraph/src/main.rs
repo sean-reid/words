@@ -7,6 +7,7 @@ mod lemma;
 mod metrics;
 mod output;
 mod rings;
+mod segment;
 mod source;
 mod tokenize;
 
@@ -32,7 +33,8 @@ fn main() -> anyhow::Result<()> {
         "wiktionary-en" => source::wiktionary::parse(input, info.lang, false)?,
         "wiktionary-fr" | "wiktionary-de" | "wiktionary-ru" | "wiktionary-nl" | "wiktionary-pl"
         | "wiktionary-cs" | "wiktionary-el" | "wiktionary-simple" | "wiktionary-pt"
-        | "wiktionary-es" | "wiktionary-it" => source::wiktionary::parse(input, info.lang, true)?,
+        | "wiktionary-es" | "wiktionary-it" | "wiktionary-ja" | "wiktionary-zh"
+        | "wiktionary-vi" => source::wiktionary::parse(input, info.lang, true)?,
         "toki-pona" => (source::toki_pona::parse(input)?, Vec::new()),
         "shuowen" => {
             let s = source::shuowen::parse(input)?;

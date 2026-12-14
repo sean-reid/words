@@ -78,8 +78,8 @@ mod tests {
     use crate::definitions::{DefSense, Link};
     use crate::graph::Graph;
     use crate::language::{
-        CZECH, DUTCH, ENGLISH, FRENCH, GERMAN, GREEK, ITALIAN, Language, POLISH, PORTUGUESE,
-        RUSSIAN, SHUOWEN, SIMPLE_ENGLISH, SPANISH, TOKI_PONA,
+        CHINESE, CZECH, DUTCH, ENGLISH, FRENCH, GERMAN, GREEK, ITALIAN, JAPANESE, Language, POLISH,
+        PORTUGUESE, RUSSIAN, SHUOWEN, SIMPLE_ENGLISH, SPANISH, TOKI_PONA, VIETNAMESE,
     };
     use crate::source::{Entry, Forms};
     use std::collections::BTreeSet;
@@ -287,6 +287,9 @@ mod tests {
             ("wiktionary-pl.jsonl", POLISH),
             ("wiktionary-cs.jsonl", CZECH),
             ("wiktionary-el.jsonl", GREEK),
+            ("wiktionary-ja.jsonl", JAPANESE),
+            ("wiktionary-zh.jsonl", CHINESE),
+            ("wiktionary-vi.jsonl", VIETNAMESE),
         ] {
             let (e, f) = wiktionary(name, &lang, true);
             assert!(
@@ -298,6 +301,44 @@ mod tests {
         assert!(assert_links_are_the_edges(&toki, &none, &TOKI_PONA, false) > 0);
         let shuowen = crate::source::shuowen::parse(&fixture("shuowen-mini.tar.gz")).unwrap();
         assert!(assert_links_are_the_edges(&shuowen.entries, &none, &SHUOWEN, false) > 0);
+    }
+
+    /// The text each link of the word `w` covers, with its node.
+    fn linked_text(name: &str, lang: &Language, w: &str) -> Vec<(String, String)> {
+        let (e, f) = wiktionary(name, lang, true);
+        let (g, _, defs) = Graph::build_with_definitions(&e, &f, lang);
+        let v = g.words.iter().position(|x| x == w).unwrap();
+        defs[v]
+            .iter()
+            .flat_map(|s| {
+                s.links.iter().map(|l| {
+                    let at = l.start as usize;
+                    let text = s.text[at..at + l.len as usize].to_string();
+                    (text, g.words[l.node as usize].clone())
+                })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_link_covers_the_whole_multi_character_or_multi_syllable_word() {
+        let zh = linked_text("wiktionary-zh.jsonl", &CHINESE, "電子計算機");
+        assert!(zh.contains(&("電腦".into(), "電腦".into())), "{zh:?}");
+        let ja = linked_text("wiktionary-ja.jsonl", &JAPANESE, "青");
+        assert!(ja.contains(&("草木".into(), "草木".into())), "{ja:?}");
+        let vi = linked_text("wiktionary-vi.jsonl", &VIETNAMESE, "nước");
+        assert!(
+            vi.contains(&("Chất lỏng".into(), "chất lỏng".into())),
+            "{vi:?}"
+        );
+    }
+
+    #[test]
+    fn a_function_word_inside_a_segmented_text_is_not_linked() {
+        let ja = linked_text("wiktionary-ja.jsonl", &JAPANESE, "青");
+        assert!(ja.iter().all(|(_, node)| node != "の"), "{ja:?}");
+        let vi = linked_text("wiktionary-vi.jsonl", &VIETNAMESE, "xin chào");
+        assert!(vi.iter().all(|(_, node)| node != "khi"), "{vi:?}");
     }
 
     #[test]

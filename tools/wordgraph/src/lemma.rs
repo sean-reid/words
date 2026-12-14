@@ -1,4 +1,5 @@
 use crate::language::{Language, Table, Tokenizer};
+use crate::segment::Segmenter;
 use crate::source::wordnet;
 use std::collections::HashMap;
 
@@ -44,6 +45,7 @@ pub struct Lemmatizer<'a> {
     index: &'a HashMap<String, u32>,
     forms: HashMap<String, Vec<String>>,
     usage: Vec<u32>,
+    segmenter: Option<Segmenter>,
 }
 
 impl<'a> Lemmatizer<'a> {
@@ -54,6 +56,14 @@ impl<'a> Lemmatizer<'a> {
             index,
             forms: HashMap::new(),
             usage: vec![0; n],
+            segmenter: match lang.tokenizer {
+                Tokenizer::Segment(unit) => Some(Segmenter::new(
+                    index.keys().map(String::as_str),
+                    unit,
+                    lang.cased,
+                )),
+                _ => None,
+            },
         };
         if lang.has(Table::WordnetExceptions) {
             for (form, base) in wordnet::exceptions() {
@@ -76,7 +86,27 @@ impl<'a> Lemmatizer<'a> {
         self
     }
 
+    fn headword(&self, base: &str) -> Option<u32> {
+        self.index
+            .get(base)
+            .or_else(|| self.index.get(&base.to_lowercase()))
+            .copied()
+    }
+
+    /// The form is listed for a base that is a node, so it reads as a word.
+    fn resolving_form(&self, key: &str) -> bool {
+        self.forms
+            .get(key)
+            .is_some_and(|bases| bases.iter().any(|b| self.headword(b).is_some()))
+    }
+
     fn add_form(&mut self, form: &str, base: &str) {
+        if self.segmenter.is_some()
+            && self.headword(base).is_some()
+            && let Some(seg) = &mut self.segmenter
+        {
+            seg.add(form);
+        }
         let bases = self.forms.entry(form.to_lowercase()).or_default();
         if !bases.iter().any(|b| b == base) {
             bases.push(base.to_string());
@@ -111,6 +141,11 @@ impl<'a> Lemmatizer<'a> {
             Tokenizer::English => tokens(text, |w| self.index.contains_key(w)),
             Tokenizer::Words => crate::tokenize::words(text, self.lang.elisions),
             Tokenizer::Chars => crate::tokenize::chars(text),
+            Tokenizer::Segment(_) => self.segmenter.as_ref().map_or_else(Vec::new, |s| {
+                s.tokens(text, |w| {
+                    self.index.contains_key(w) || self.resolving_form(w)
+                })
+            }),
         }
     }
 
@@ -136,12 +171,7 @@ impl<'a> Lemmatizer<'a> {
         let token = token.word.to_lowercase();
         let token = token.as_str();
         if let Some(bases) = self.forms.get(token) {
-            let headwords = bases.iter().filter_map(|b| {
-                self.index
-                    .get(b)
-                    .or_else(|| self.index.get(&b.to_lowercase()))
-                    .copied()
-            });
+            let headwords = bases.iter().filter_map(|b| self.headword(b));
             if let Some(id) = self.most_used(headwords) {
                 return Some(id);
             }
