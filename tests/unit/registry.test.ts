@@ -112,6 +112,7 @@ describe("names", () => {
     expect(shortName(dict("shuowen"))).toBe("Shuowen 說文解字");
     expect(shortName(dict("webster-1913"))).toBe("Webster's 1913");
     expect(shortName(dict("wiktionary-vi"))).toBe("Wiktionary VI");
+    expect(shortName(dict("johnson-1755"))).toBe("Johnson's Dictionary 1755");
   });
 
   it("falls back to the published name for an unknown id", () => {

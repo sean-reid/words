@@ -169,6 +169,23 @@ describe.skipIf(!out)(
         'href="https://github.com/revuloj/revo-fonto">Source: revuloj/revo-fonto</a>',
       );
     });
+
+    it("credits LEME and links CC BY 4.0 for Johnson's Dictionary", () => {
+      const johnson = footer({
+        ...meta,
+        id: "johnson-1755",
+        url: "https://leme.library.utoronto.ca/lexicons/1345/",
+        licence: "CC BY 4.0",
+      });
+      expect(johnson).toContain(
+        "Lexicons of Early Modern English, ed. Ian Lancashire (Toronto: University of Toronto Press, 2018).",
+      );
+      expect(johnson).toContain("creativecommons.org/licenses/by/4.0/");
+      expect(johnson).toContain("Source: Lexicons of Early Modern English");
+      expect(johnson).toContain("leme.library.utoronto.ca/lexicons/1345/");
+      const other = footer({ ...meta, id: "demo", licence: "CC BY 4.0" });
+      expect(other).not.toContain("Lancashire");
+    });
   },
 );
 
